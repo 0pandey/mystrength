@@ -81,8 +81,7 @@
       "Noto Sans Thai", "Sarabun", system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
-    overscroll-behavior-y: none;
-    overflow-x: hidden;
+    overflow-x: clip;
     line-height: 1.45;
     /* Thai line breaking */
     word-break: normal;
