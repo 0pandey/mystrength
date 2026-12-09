@@ -136,13 +136,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setActiveTab = (tab: MainNavTab) => navigate(tab);
 
   const setIsWorkoutLoggerOpen = (open: boolean) => {
-    if (open && !isWorkoutLoggerOpenState) {
-      window.history.pushState({ workout: true }, '', window.location.href);
-      setLoggerOpenState(true);
-    } else if (!open && isWorkoutLoggerOpenState) {
-      setLoggerOpenState(false);
-      if (window.history.state?.workout) window.history.back();
-    }
+    setLoggerOpenState(open);
   };
   const isWorkoutLoggerOpen = isWorkoutLoggerOpenState;
 

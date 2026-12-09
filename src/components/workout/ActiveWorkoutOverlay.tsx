@@ -472,7 +472,7 @@ export function ActiveWorkoutOverlay() {
       </header>
 
       {/* Main Scrollable Workout Body */}
-      <div className="flex-1 overflow-y-auto px-4 pb-44 pt-4">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-44 pt-4">
         <div className="mx-auto max-w-3xl space-y-4">
           {/* Running Logger View */}
           {(activeWorkout.workoutType === 'running' || activeWorkout.running) &&

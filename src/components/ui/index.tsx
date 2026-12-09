@@ -646,6 +646,7 @@ export function InfoTip({ label, children }: { label?: string; children: ReactNo
 /* ---------- Sheet (modal / bottom sheet) ---------- */
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea,input,select,[tabindex]:not([tabindex="-1"])';
+let openSheetCount = 0;
 
 export function Sheet({
   open,
@@ -672,8 +673,10 @@ export function Sheet({
   useEffect(() => {
     if (!open) return;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    openSheetCount += 1;
+    if (openSheetCount === 1) {
+      document.body.style.overflow = 'hidden';
+    }
     const focusFirst = window.setTimeout(() => {
       const el = panelRef.current?.querySelector<HTMLElement>('[data-autofocus]') ??
         panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
@@ -681,7 +684,10 @@ export function Sheet({
     }, 0);
     return () => {
       window.clearTimeout(focusFirst);
-      document.body.style.overflow = prevOverflow;
+      openSheetCount = Math.max(0, openSheetCount - 1);
+      if (openSheetCount === 0) {
+        document.body.style.overflow = '';
+      }
       previouslyFocused.current?.focus?.();
     };
   }, [open]);
