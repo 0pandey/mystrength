@@ -22,10 +22,10 @@ describe('MyStrength UI/UX Overhaul & Localization Suite', () => {
     await waitFor(() => {
       expect(screen.getAllByText('MyStrength').length).toBeGreaterThan(0);
     });
-    expect(screen.getAllByText('Home').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Program').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Progress').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Log').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Plan').length).toBeGreaterThan(0);
     expect(screen.getAllByText('History').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('More').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Progress').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Report').length).toBeGreaterThan(0);
   });
 });

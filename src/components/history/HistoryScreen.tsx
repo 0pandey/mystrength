@@ -371,7 +371,7 @@ export function HistoryScreen() {
                 <Button
                   size="sm"
                   variant="primary"
-                  onClick={() => setActiveTab('home')}
+                  onClick={() => setActiveTab('log')}
                 >
                   {t('history.goToWorkout')}
                 </Button>

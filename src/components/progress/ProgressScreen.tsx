@@ -473,7 +473,18 @@ export function ProgressScreen() {
                 <div className="flex flex-wrap items-baseline gap-2.5">
                   <span className="text-3xl font-bold tabular-nums nowrap-unit">
                     {big3Summary.estimatedTotalKg !== null
-                      ? `${big3Summary.estimatedTotalKg} ${t('unit.kg')}`
+                      ? `${
+                          showTotalBarLoad
+                            ? big3Summary.estimatedTotalKg
+                            : Math.max(
+                                0,
+                                Math.round(
+                                  (big3Summary.estimatedTotalKg -
+                                    settings.barbellWeightKg * 3) *
+                                    10
+                                ) / 10
+                              )
+                        } ${t('unit.kg')}`
                       : '—'}
                   </span>
                   {big3Summary.relativeStrengthRatio !== null && (
@@ -916,6 +927,9 @@ export function ProgressScreen() {
                           <div className="text-xs text-ink-3 nowrap-unit">
                             {t('progress.estimated1rm')}: {pr.bestEstimated1RmKg}{' '}
                             {t('unit.kg')}
+                            {pr.convention === 'barbell'
+                              ? ` (${t('progress.totalLoad')})`
+                              : ''}
                           </div>
                         )}
                       </div>

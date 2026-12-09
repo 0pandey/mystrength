@@ -1,29 +1,24 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BarChart3,
   CalendarRange,
+  FileText,
   History,
-  Home,
-  MoreHorizontal,
-  Play,
+  NotebookPen,
+  Settings,
 } from 'lucide-react';
 import { AppProvider, useApp, type MainNavTab } from './context/AppContext';
 import { useT } from './i18n';
-import { HomeScreen } from './components/home/HomeScreen';
+import { LogScreen } from './components/log/LogScreen';
 import { ProgramScreen } from './components/program/ProgramScreen';
-import { ProgressScreen } from './components/progress/ProgressScreen';
 import { HistoryScreen } from './components/history/HistoryScreen';
+import { ProgressScreen } from './components/progress/ProgressScreen';
+import { ReportScreen } from './components/report/ReportScreen';
 import { MoreScreen } from './components/more/MoreScreen';
-import {
-  ActiveWorkoutOverlay,
-  MinimizedWorkoutBar,
-} from './components/workout/ActiveWorkoutOverlay';
-import { WorkoutCompletionModal } from './components/workout/WorkoutCompletionModal';
 import { BodyRecoveryModal } from './components/modals/BodyRecoveryModal';
-import { WeeklyReportModal } from './components/modals/WeeklyReportModal';
 import { ExerciseLibraryModal } from './components/common/ExerciseLibraryModal';
 import { DesignPlayground } from './components/dev/DesignPlayground';
-import { Button, Card, ConfirmDialog, ToastHost } from './components/ui';
+import { IconButton, Sheet, ToastHost } from './components/ui';
 
 function AppShell() {
   const {
@@ -31,17 +26,12 @@ function AppShell() {
     route,
     activeTab,
     setActiveTab,
-    activeWorkout,
-    isWorkoutLoggerOpen,
-    setIsWorkoutLoggerOpen,
-    pendingWorkoutConflict,
-    confirmReplaceActiveWorkout,
-    cancelWorkoutConflict,
     isExerciseLibraryModalOpen,
     setIsExerciseLibraryModalOpen,
   } = useApp();
 
   const { t } = useT();
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (route[0] === '__playground') {
     return (
@@ -57,11 +47,11 @@ function AppShell() {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'home', label: t('nav.home'), icon: Home },
-    { id: 'program', label: t('nav.program'), icon: CalendarRange },
-    { id: 'progress', label: t('nav.progress'), icon: BarChart3 },
+    { id: 'log', label: t('nav.log'), icon: NotebookPen },
+    { id: 'plan', label: t('nav.plan'), icon: CalendarRange },
     { id: 'history', label: t('nav.history'), icon: History },
-    { id: 'more', label: t('nav.more'), icon: MoreHorizontal },
+    { id: 'progress', label: t('nav.progress'), icon: BarChart3 },
+    { id: 'report', label: t('nav.report'), icon: FileText },
   ];
 
   if (!isReady) {
@@ -82,8 +72,11 @@ function AppShell() {
         aria-label={t('nav.label')}
         className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-60 lg:flex-col lg:border-r lg:border-line lg:bg-surface"
       >
-        <div className="px-5 pb-4 pt-6">
+        <div className="flex items-center justify-between px-5 pb-4 pt-6">
           <div className="text-lg font-bold tracking-tight">MyStrength</div>
+          <IconButton label={t('nav.settings')} onClick={() => setSettingsOpen(true)}>
+            <Settings className="h-5 w-5" />
+          </IconButton>
         </div>
 
         <nav className="flex-1 space-y-1 px-3">
@@ -108,26 +101,6 @@ function AppShell() {
             );
           })}
         </nav>
-
-        {activeWorkout && !isWorkoutLoggerOpen && (
-          <div className="p-3">
-            <Card inset className="space-y-2 p-3">
-              <div className="text-xs font-semibold text-brand-ink">
-                {t('home.workoutInProgress')}
-              </div>
-              <div className="truncate text-sm font-bold">{activeWorkout.routineName}</div>
-              <Button
-                size="sm"
-                variant="primary"
-                block
-                icon={<Play className="h-3.5 w-3.5 fill-current" aria-hidden />}
-                onClick={() => setIsWorkoutLoggerOpen(true)}
-              >
-                {t('home.resumeWorkout')}
-              </Button>
-            </Card>
-          </div>
-        )}
       </aside>
 
       {/* Main Content Container */}
@@ -136,16 +109,17 @@ function AppShell() {
           key={activeTab}
           className="anim-fade safe-top page-pad-bottom mx-auto w-full max-w-5xl px-4 pt-3 sm:px-6 lg:px-8 lg:pt-6"
         >
-          {activeTab === 'home' && <HomeScreen />}
-          {activeTab === 'program' && <ProgramScreen />}
-          {activeTab === 'progress' && <ProgressScreen />}
+          {activeTab === 'log' && (
+            <LogScreen onOpenSettings={() => setSettingsOpen(true)} />
+          )}
+          {activeTab === 'plan' && <ProgramScreen />}
           {activeTab === 'history' && <HistoryScreen />}
-          {activeTab === 'more' && <MoreScreen />}
+          {activeTab === 'progress' && <ProgressScreen />}
+          {activeTab === 'report' && (
+            <ReportScreen onOpenSettings={() => setSettingsOpen(true)} />
+          )}
         </main>
       </div>
-
-      {/* Mobile Minimized Active Workout Bar (hidden on Home and >= 1024px) */}
-      <MinimizedWorkoutBar />
 
       {/* Mobile Bottom Navigation Bar (< 1024px) */}
       <nav
@@ -182,31 +156,17 @@ function AppShell() {
         </div>
       </nav>
 
-      {/* Focused Active Workout Interface */}
-      <ActiveWorkoutOverlay />
+      {/* Settings Sheet (accessible via gear icon) */}
+      <Sheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        title={t('nav.settings')}
+        size="lg"
+      >
+        <MoreScreen />
+      </Sheet>
 
-      {/* Unfinished Workout Conflict Protection */}
-      <ConfirmDialog
-        open={Boolean(pendingWorkoutConflict)}
-        title={t('workout.conflictTitle')}
-        body={
-          pendingWorkoutConflict
-            ? t('workout.conflictBody', {
-                name: activeWorkout?.routineName ?? '',
-                next: pendingWorkoutConflict.routine?.name ?? pendingWorkoutConflict.customTitle ?? '',
-              })
-            : ''
-        }
-        confirmLabel={t('workout.conflictReplace')}
-        tone="danger"
-        onCancel={cancelWorkoutConflict}
-        onConfirm={confirmReplaceActiveWorkout}
-      />
-
-      {/* Modals & Toasts */}
-      <WorkoutCompletionModal />
       <BodyRecoveryModal />
-      <WeeklyReportModal />
       <ExerciseLibraryModal
         isOpen={isExerciseLibraryModalOpen}
         onClose={() => setIsExerciseLibraryModalOpen(false)}

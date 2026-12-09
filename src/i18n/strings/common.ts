@@ -2,11 +2,12 @@ import type { StringModule } from '../index';
 
 const strings: StringModule = {
   en: {
-    'nav.home': 'Home',
-    'nav.program': 'Program',
-    'nav.progress': 'Progress',
+    'nav.log': 'Log',
+    'nav.plan': 'Plan',
     'nav.history': 'History',
-    'nav.more': 'More',
+    'nav.progress': 'Progress',
+    'nav.report': 'Report',
+    'nav.settings': 'Settings',
     'nav.label': 'Main navigation',
 
     'common.save': 'Save',
@@ -110,11 +111,12 @@ const strings: StringModule = {
     'toast.updateReady': 'Update ready',
   },
   th: {
-    'nav.home': 'หน้าหลัก',
-    'nav.program': 'โปรแกรม',
-    'nav.progress': 'พัฒนาการ',
+    'nav.log': 'บันทึก',
+    'nav.plan': 'แผนฝึก',
     'nav.history': 'ประวัติ',
-    'nav.more': 'เพิ่มเติม',
+    'nav.progress': 'พัฒนาการ',
+    'nav.report': 'รายงาน',
+    'nav.settings': 'ตั้งค่า',
     'nav.label': 'เมนูหลัก',
 
     'common.save': 'บันทึก',

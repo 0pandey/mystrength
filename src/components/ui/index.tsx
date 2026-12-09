@@ -736,6 +736,7 @@ export function Sheet({
           'anim-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl',
           width
         )}
+        style={{ backgroundColor: 'var(--surface)' }}
       >
         <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-4">
           <h2 id={titleId} className="min-w-0 flex-1 text-lg font-bold">

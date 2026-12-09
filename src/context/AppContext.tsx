@@ -32,13 +32,13 @@ import {
   startWorkoutSession,
 } from '../services/workoutWorkflow';
 
-export type MainNavTab = 'home' | 'program' | 'progress' | 'history' | 'more';
-const NAV_TABS: MainNavTab[] = ['home', 'program', 'progress', 'history', 'more'];
+export type MainNavTab = 'log' | 'plan' | 'history' | 'progress' | 'report';
+const NAV_TABS: MainNavTab[] = ['log', 'plan', 'history', 'progress', 'report'];
 
 function parseHashRoute(): string[] {
-  if (typeof window === 'undefined') return ['home'];
+  if (typeof window === 'undefined') return ['log'];
   const path = window.location.hash.replace(/^#\/?/, '');
-  return (path || 'home').split('/');
+  return (path || 'log').split('/');
 }
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -126,7 +126,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isWorkoutLoggerOpenState, setLoggerOpenState] = useState(false);
   const activeTab: MainNavTab = (NAV_TABS as string[]).includes(route[0])
     ? (route[0] as MainNavTab)
-    : 'home';
+    : 'log';
 
   const navigate = (path: string) => {
     if (path === route.join('/')) return;

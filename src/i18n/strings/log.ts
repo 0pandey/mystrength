@@ -1,0 +1,48 @@
+import type { StringModule } from '../index';
+
+const strings: StringModule = {
+  en: {
+    'log.title': 'Log',
+    'log.emptyTitle': 'Nothing logged yet.',
+    'log.emptyBody': 'Add an exercise to record your training.',
+    'log.addExercise': 'Add exercise',
+    'log.addSet': 'Add set',
+    'log.plannedLabel': 'Plan: {name}',
+    'log.restDay': 'Rest day',
+    'log.target': 'Target: {sets} × {reps} · {weight} kg',
+    'log.last': 'Last: {summary}',
+    'log.noSetsYet': 'No sets recorded yet',
+    'log.deleteSetTitle': 'Delete this set?',
+    'log.deleteSetBody': 'This recorded set will be removed from {date}.',
+    'log.removeExercise': 'Remove from day',
+    'log.replaceExercise': 'Replace exercise',
+    'log.loadPlanned': 'Show planned exercises',
+    'log.weightLabel': 'Weight',
+    'log.repsLabel': 'Reps',
+    'log.rirOptional': 'RIR (optional)',
+    'log.notePlaceholder': 'Workout note (optional)',
+  },
+  th: {
+    'log.title': 'บันทึกการฝึก',
+    'log.emptyTitle': 'ยังไม่มีการบันทึกวันนี้',
+    'log.emptyBody': 'เพิ่มท่าฝึกเพื่อเริ่มบันทึก',
+    'log.addExercise': 'เพิ่มท่าฝึก',
+    'log.addSet': 'เพิ่มเซต',
+    'log.plannedLabel': 'แผน: {name}',
+    'log.restDay': 'วันพักฟื้น',
+    'log.target': 'เป้าหมาย: {sets} × {reps} · {weight} กก.',
+    'log.last': 'ครั้งก่อน: {summary}',
+    'log.noSetsYet': 'ยังไม่มีเซตที่บันทึก',
+    'log.deleteSetTitle': 'ลบเซตนี้หรือไม่?',
+    'log.deleteSetBody': 'เซตที่บันทึกไว้จะถูกลบออกจากวันที่ {date}',
+    'log.removeExercise': 'นำออกจากวันนี้',
+    'log.replaceExercise': 'เปลี่ยนท่าฝึก',
+    'log.loadPlanned': 'แสดงท่าตามแผน',
+    'log.weightLabel': 'น้ำหนัก',
+    'log.repsLabel': 'ครั้ง',
+    'log.rirOptional': 'RIR (ไม่บังคับ)',
+    'log.notePlaceholder': 'บันทึกเพิ่มเติม (ไม่บังคับ)',
+  },
+};
+
+export default strings;
