@@ -463,49 +463,51 @@ export function ProgressScreen() {
       {/* ==================== 1. STRENGTH / POWERLIFTING ==================== */}
       {subTab === 'powerlifting' && (
         <div className="space-y-4">
-          <Card className="space-y-4 p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-warn">
-                  <Award className="h-4 w-4" aria-hidden />
-                  {t('progress.estimatedTotal')}
-                </div>
-                <div className="flex flex-wrap items-baseline gap-2.5">
-                  <span className="text-3xl font-bold tabular-nums nowrap-unit">
-                    {big3Summary.estimatedTotalKg !== null
-                      ? `${
-                          showTotalBarLoad
-                            ? big3Summary.estimatedTotalKg
-                            : Math.max(
-                                0,
-                                Math.round(
-                                  (big3Summary.estimatedTotalKg -
-                                    settings.barbellWeightKg * 3) *
-                                    10
-                                ) / 10
-                              )
-                        } ${t('unit.kg')}`
-                      : '—'}
-                  </span>
-                  {big3Summary.relativeStrengthRatio !== null && (
-                    <StatusBadge tone="brand">
-                      {t('progress.bwRatio', { n: big3Summary.relativeStrengthRatio })}
-                    </StatusBadge>
-                  )}
+          <Card className="space-y-4 border-brand/25 p-4 sm:p-5">
+            <div className="rounded-control bg-brand p-4 text-brand-on">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-90">
+                    <Award className="h-4 w-4" aria-hidden />
+                    {t('progress.estimatedTotal')}
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-2.5">
+                    <span className="text-3xl font-bold tabular-nums nowrap-unit">
+                      {big3Summary.estimatedTotalKg !== null
+                        ? `${
+                            showTotalBarLoad
+                              ? big3Summary.estimatedTotalKg
+                              : Math.max(
+                                  0,
+                                  Math.round(
+                                    (big3Summary.estimatedTotalKg -
+                                      settings.barbellWeightKg * 3) *
+                                      10
+                                  ) / 10
+                                )
+                          } ${t('unit.kg')}`
+                        : '—'}
+                    </span>
+                    {big3Summary.relativeStrengthRatio !== null && (
+                      <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-semibold">
+                        {t('progress.bwRatio', { n: big3Summary.relativeStrengthRatio })}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div className="w-full sm:w-auto">
-                <Segmented
-                  label={t('progress.weightDisplay')}
-                  value={showTotalBarLoad ? 'total' : 'plates'}
-                  onChange={(v) => setShowTotalBarLoad(v === 'total')}
-                  options={[
-                    { value: 'plates', label: t('progress.platesOnly') },
-                    { value: 'total', label: t('progress.totalLoad') },
-                  ]}
-                />
-              </div>
+            <div className="w-full sm:w-auto">
+              <Segmented
+                label={t('progress.weightDisplay')}
+                value={showTotalBarLoad ? 'total' : 'plates'}
+                onChange={(v) => setShowTotalBarLoad(v === 'total')}
+                options={[
+                  { value: 'plates', label: t('progress.platesOnly') },
+                  { value: 'total', label: t('progress.totalLoad') },
+                ]}
+              />
             </div>
 
             <InfoTip label={t('progress.how1rm')}>

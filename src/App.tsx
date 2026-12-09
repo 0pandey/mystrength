@@ -19,6 +19,7 @@ import { BodyRecoveryModal } from './components/modals/BodyRecoveryModal';
 import { ExerciseLibraryModal } from './components/common/ExerciseLibraryModal';
 import { DesignPlayground } from './components/dev/DesignPlayground';
 import { IconButton, Sheet, ToastHost } from './components/ui';
+import { FloatingNav } from './components/ui/FloatingNav';
 
 function AppShell() {
   const {
@@ -121,40 +122,13 @@ function AppShell() {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (< 1024px) */}
-      <nav
-        aria-label={t('nav.label')}
-        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur-md lg:hidden"
-      >
-        <div className="mx-auto grid max-w-3xl grid-cols-5 px-1 pt-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`press flex min-h-12 flex-col items-center justify-center rounded-control py-1 transition-colors ${
-                  isActive ? 'text-brand-ink' : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                <span
-                  className={`flex items-center justify-center rounded-full px-3.5 py-0.5 ${
-                    isActive ? 'bg-brand-soft' : ''
-                  }`}
-                >
-                  <Icon className="h-5 w-5" aria-hidden />
-                </span>
-                <span className="mt-0.5 max-w-full truncate px-1 text-[11px] font-semibold">
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Floating Navigation V7 (< 1024px) */}
+      <FloatingNav
+        items={navItems}
+        activeId={activeTab}
+        onSelect={setActiveTab}
+        ariaLabel={t('nav.label')}
+      />
 
       {/* Settings Sheet (accessible via gear icon) */}
       <Sheet
