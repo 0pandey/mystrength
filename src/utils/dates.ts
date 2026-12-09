@@ -75,7 +75,7 @@ export const DAY_SHORT_TH = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 
 
 export function formatHumanDate(isoDate: string, lang: 'en' | 'th' = 'en'): string {
   const d = parseLocalIsoDate(isoDate);
-  return d.toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', {
+  return d.toLocaleDateString(lang === 'th' ? 'th-TH-u-ca-gregory' : 'en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -85,7 +85,7 @@ export function formatHumanDate(isoDate: string, lang: 'en' | 'th' = 'en'): stri
 
 export function formatShortMonthDay(isoDate: string, lang: 'en' | 'th' = 'en'): string {
   const d = parseLocalIsoDate(isoDate);
-  return d.toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', {
+  return d.toLocaleDateString(lang === 'th' ? 'th-TH-u-ca-gregory' : 'en-US', {
     month: 'short',
     day: 'numeric',
   });

@@ -1,17 +1,27 @@
 import React, { useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Check,
-  HeartPulse,
-  Scale,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { PainArea, PainReportItem } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../db/database';
+import { useT } from '../../i18n';
 import { makeId } from '../../services/workoutWorkflow';
 import { addDaysIso, toLocalIsoDate } from '../../utils/dates';
+import {
+  Button,
+  Card,
+  Chip,
+  ChipRow,
+  EmptyState,
+  Field,
+  Input,
+  ListGroup,
+  ListRow,
+  Notice,
+  Sheet,
+  Stat,
+  StatusBadge,
+  toast,
+} from '../ui';
 
 const PAIN_AREAS: PainArea[] = [
   'Lower Back',
@@ -26,6 +36,8 @@ const PAIN_AREAS: PainArea[] = [
   'Other',
 ];
 
+type CheckInTab = 'recovery' | 'weight' | 'composition' | 'previous';
+
 export function BodyRecoveryModal() {
   const {
     isBodyRecoveryModalOpen,
@@ -35,42 +47,39 @@ export function BodyRecoveryModal() {
     recoveryLogs,
     latestBodyWeightKg,
   } = useApp();
+  const { t } = useT();
 
   const todayIso = toLocalIsoDate();
-  const [activeSection, setActiveSection] = useState<'recovery' | 'body' | 'history'>(
-    'recovery'
-  );
+  const [activeTab, setActiveTab] = useState<CheckInTab>('recovery');
 
-  // Recovery check-in state (all optional)
+  // Recovery check-in state — intentionally NO preselected fake ratings
   const [recDate, setRecDate] = useState(todayIso);
-  const [sleepHours, setSleepHours] = useState<string>('7.5');
-  const [sleepQuality, setSleepQuality] = useState<1 | 2 | 3 | 4 | 5 | undefined>(4);
-  const [energyLevel, setEnergyLevel] = useState<1 | 2 | 3 | 4 | 5 | undefined>(4);
-  const [muscleSoreness, setMuscleSoreness] = useState<1 | 2 | 3 | 4 | 5 | undefined>(2);
-  const [stressLevel, setStressLevel] = useState<1 | 2 | 3 | 4 | 5 | undefined>(2);
-  const [proteinGrams, setProteinGrams] = useState<string>('');
+  const [sleepHours, setSleepHours] = useState('');
+  const [sleepQuality, setSleepQuality] = useState<1 | 2 | 3 | 4 | 5 | undefined>(
+    undefined
+  );
+  const [energyLevel, setEnergyLevel] = useState<1 | 2 | 3 | 4 | 5 | undefined>(undefined);
+  const [muscleSoreness, setMuscleSoreness] = useState<1 | 2 | 3 | 4 | 5 | undefined>(
+    undefined
+  );
+  const [stressLevel, setStressLevel] = useState<1 | 2 | 3 | 4 | 5 | undefined>(undefined);
+  const [proteinGrams, setProteinGrams] = useState('');
   const [hasPain, setHasPain] = useState(false);
   const [selectedPainAreas, setSelectedPainAreas] = useState<PainArea[]>([]);
   const [painSeverity, setPainSeverity] = useState<'mild' | 'moderate' | 'severe'>('mild');
   const [painNote, setPainNote] = useState('');
   const [recNotes, setRecNotes] = useState('');
 
-  // Body & InBody state
+  // Body weight & Body composition state
   const [bodyDate, setBodyDate] = useState(todayIso);
-  const [weightKg, setWeightKg] = useState<string>(String(latestBodyWeightKg));
-  const [showInBodyFields, setShowInBodyFields] = useState(false);
+  const [weightKg, setWeightKg] = useState('');
   const [bodyFatPct, setBodyFatPct] = useState('');
   const [muscleMassKg, setMuscleMassKg] = useState('');
   const [bodyFatMassKg, setBodyFatMassKg] = useState('');
   const [inBodyScore, setInBodyScore] = useState('');
   const [visceralFat, setVisceralFat] = useState('');
   const [waistCm, setWaistCm] = useState('');
-  const [chestCm, setChestCm] = useState('');
-  const [armCm, setArmCm] = useState('');
-  const [thighCm, setThighCm] = useState('');
   const [bodyNotes, setBodyNotes] = useState('');
-
-  const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
   const weeklyAverageWeight = useMemo(() => {
     const sevenDaysAgo = addDaysIso(todayIso, -7);
@@ -83,610 +92,492 @@ export function BodyRecoveryModal() {
     return Math.round(avg * 100) / 100;
   }, [bodyMeasurements, todayIso]);
 
-  if (!isBodyRecoveryModalOpen) return null;
+  const handleSave = async () => {
+    if (activeTab === 'recovery') {
+      const painReports: PainReportItem[] =
+        hasPain && selectedPainAreas.length > 0
+          ? selectedPainAreas.map((area) => ({
+              area,
+              severity: painSeverity,
+              description: painNote.trim() || undefined,
+            }))
+          : [];
 
-  const handleSaveRecovery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const painReports: PainReportItem[] =
-      hasPain && selectedPainAreas.length > 0
-        ? selectedPainAreas.map((area) => ({
-            area,
-            severity: painSeverity,
-            description: painNote.trim() || undefined,
-          }))
-        : [];
+      await db.recoveryLogs.put({
+        id: makeId('rec'),
+        date: recDate,
+        recordedAt: new Date().toISOString(),
+        sleepHours: sleepHours ? Math.max(0, Number(sleepHours)) : undefined,
+        sleepQuality,
+        energyLevel,
+        muscleSoreness,
+        stressLevel,
+        proteinGrams: proteinGrams ? Math.max(0, Number(proteinGrams)) : undefined,
+        painReports,
+        notes: recNotes.trim() || undefined,
+      });
+      setSleepHours('');
+      setSleepQuality(undefined);
+      setEnergyLevel(undefined);
+      setMuscleSoreness(undefined);
+      setStressLevel(undefined);
+      setProteinGrams('');
+      setHasPain(false);
+      setSelectedPainAreas([]);
+      setPainNote('');
+      setRecNotes('');
+      toast(t('common.saved'));
+      return;
+    }
 
-    await db.recoveryLogs.put({
-      id: makeId('rec'),
-      date: recDate,
-      recordedAt: new Date().toISOString(),
-      sleepHours: sleepHours ? Math.max(0, Number(sleepHours)) : undefined,
-      sleepQuality,
-      energyLevel,
-      muscleSoreness,
-      stressLevel,
-      proteinGrams: proteinGrams ? Math.max(0, Number(proteinGrams)) : undefined,
-      painReports,
-      notes: recNotes.trim() || undefined,
-    });
+    if (activeTab === 'weight' || activeTab === 'composition') {
+      const w = weightKg ? Number(weightKg) : undefined;
+      const heightM = profile.heightCm / 100;
+      const computedBmi =
+        w && heightM > 0 ? Math.round((w / (heightM * heightM)) * 10) / 10 : undefined;
 
-    setSavedBanner('Recovery check-in saved — recommendations updated.');
-    setTimeout(() => setSavedBanner(null), 2600);
-  };
-
-  const handleSaveBody = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const w = weightKg ? Number(weightKg) : undefined;
-    const heightM = profile.heightCm / 100;
-    const computedBmi =
-      w && heightM > 0 ? Math.round((w / (heightM * heightM)) * 10) / 10 : undefined;
-
-    await db.bodyMeasurements.put({
-      id: makeId('body'),
-      date: bodyDate,
-      recordedAt: new Date().toISOString(),
-      weightKg: w && w > 0 ? w : undefined,
-      bodyFatPercentage: bodyFatPct ? Number(bodyFatPct) : undefined,
-      skeletalMuscleMassKg: muscleMassKg ? Number(muscleMassKg) : undefined,
-      bodyFatMassKg: bodyFatMassKg ? Number(bodyFatMassKg) : undefined,
-      bmi: computedBmi,
-      inBodyScore: inBodyScore ? Number(inBodyScore) : undefined,
-      visceralFatLevel: visceralFat ? Number(visceralFat) : undefined,
-      waistCm: waistCm ? Number(waistCm) : undefined,
-      chestCm: chestCm ? Number(chestCm) : undefined,
-      armCm: armCm ? Number(armCm) : undefined,
-      thighCm: thighCm ? Number(thighCm) : undefined,
-      notes: bodyNotes.trim() || undefined,
-    });
-
-    setSavedBanner('Body measurement saved locally.');
-    setTimeout(() => setSavedBanner(null), 2600);
+      await db.bodyMeasurements.put({
+        id: makeId('body'),
+        date: bodyDate,
+        recordedAt: new Date().toISOString(),
+        weightKg: w && w > 0 ? w : undefined,
+        bodyFatPercentage: bodyFatPct ? Number(bodyFatPct) : undefined,
+        skeletalMuscleMassKg: muscleMassKg ? Number(muscleMassKg) : undefined,
+        bodyFatMassKg: bodyFatMassKg ? Number(bodyFatMassKg) : undefined,
+        bmi: computedBmi,
+        inBodyScore: inBodyScore ? Number(inBodyScore) : undefined,
+        visceralFatLevel: visceralFat ? Number(visceralFat) : undefined,
+        waistCm: waistCm ? Number(waistCm) : undefined,
+        notes: bodyNotes.trim() || undefined,
+      });
+      setWeightKg('');
+      setBodyFatPct('');
+      setMuscleMassKg('');
+      setBodyFatMassKg('');
+      setInBodyScore('');
+      setVisceralFat('');
+      setWaistCm('');
+      setBodyNotes('');
+      toast(t('common.saved'));
+    }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Body Weight and Recovery Check-In"
+    <Sheet
+      open={isBodyRecoveryModalOpen}
+      onClose={() => setIsBodyRecoveryModalOpen(false)}
+      title={t('checkin.title')}
+      footer={
+        activeTab !== 'previous' && (
+          <Button variant="primary" size="lg" block onClick={handleSave}>
+            {t('checkin.save')}
+          </Button>
+        )
+      }
     >
-      <div className="w-full sm:max-w-xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-50">
-              Body Weight, InBody & Recovery
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              All fields optional · Improves progression safety without medical diagnoses
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsBodyRecoveryModalOpen(false)}
-            className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-            aria-label="Close"
+      <div className="space-y-4">
+        <ChipRow>
+          <Chip
+            selected={activeTab === 'recovery'}
+            onClick={() => setActiveTab('recovery')}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Section Tabs */}
-        <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-1.5 bg-slate-50 dark:bg-slate-950/40">
-          <button
-            type="button"
-            onClick={() => setActiveSection('recovery')}
-            className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
-              activeSection === 'recovery'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
+            {t('checkin.recovery')}
+          </Chip>
+          <Chip selected={activeTab === 'weight'} onClick={() => setActiveTab('weight')}>
+            {t('checkin.bodyWeight')}
+          </Chip>
+          <Chip
+            selected={activeTab === 'composition'}
+            onClick={() => setActiveTab('composition')}
           >
-            <HeartPulse className="w-3.5 h-3.5" />
-            Recovery
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSection('body')}
-            className={`py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
-              activeSection === 'body'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
+            {t('checkin.bodyComp')}
+          </Chip>
+          <Chip
+            selected={activeTab === 'previous'}
+            onClick={() => setActiveTab('previous')}
           >
-            <Scale className="w-3.5 h-3.5" />
-            Weight / InBody
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSection('history')}
-            className={`py-2 rounded-xl text-xs font-bold ${
-              activeSection === 'history'
-                ? 'bg-blue-600 text-white'
-                : 'text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            Logs ({bodyMeasurements.length + recoveryLogs.length})
-          </button>
-        </div>
+            {t('checkin.previous')}
+          </Chip>
+        </ChipRow>
 
-        {savedBanner && (
-          <div className="mx-4 mt-3 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-            <Check className="w-4 h-4" />
-            {savedBanner}
-          </div>
-        )}
+        {activeTab === 'recovery' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label={t('history.date')}>
+                <Input
+                  type="date"
+                  value={recDate}
+                  onChange={(e) => setRecDate(e.target.value)}
+                />
+              </Field>
+              <Field label={t('checkin.sleepHours')}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={18}
+                  step="0.5"
+                  value={sleepHours}
+                  onChange={(e) => setSleepHours(e.target.value)}
+                  placeholder="7.5"
+                />
+              </Field>
+              <Field label={t('checkin.protein')}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={400}
+                  value={proteinGrams}
+                  onChange={(e) => setProteinGrams(e.target.value)}
+                  placeholder={`${profile.proteinMinGrams}–${profile.proteinMaxGrams}`}
+                />
+              </Field>
+            </div>
 
-        <div className="flex-1 overflow-y-auto p-4">
-          {activeSection === 'recovery' && (
-            <form onSubmit={handleSaveRecovery} className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Date</label>
-                  <input
-                    type="date"
-                    value={recDate}
-                    onChange={(e) => setRecDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Sleep Duration (hrs)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={18}
-                    step="0.5"
-                    value={sleepHours}
-                    onChange={(e) => setSleepHours(e.target.value)}
-                    placeholder="7.5"
-                    className="w-full px-3 py-2 rounded-xl text-sm font-bold tabular-nums bg-slate-100 dark:bg-slate-800"
-                  />
-                </div>
-                <div className="col-span-2 sm:col-span-1">
-                  <label className="block text-xs font-semibold mb-1">
-                    Protein Intake (g, target {profile.proteinMinGrams}–{profile.proteinMaxGrams}g)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={400}
-                    value={proteinGrams}
-                    onChange={(e) => setProteinGrams(e.target.value)}
-                    placeholder="e.g. 105"
-                    className="w-full px-3 py-2 rounded-xl text-sm font-bold tabular-nums bg-slate-100 dark:bg-slate-800"
-                  />
-                </div>
-              </div>
-
-              {/* 1–5 Quick Rating Scales */}
-              {(
-                [
-                  {
-                    label: 'Sleep Quality (1 = Poor, 5 = Restorative)',
-                    val: sleepQuality,
-                    setter: setSleepQuality,
-                  },
-                  {
-                    label: 'Energy Level (1 = Drained, 5 = Strong)',
-                    val: energyLevel,
-                    setter: setEnergyLevel,
-                  },
-                  {
-                    label: 'Muscle Soreness (1 = Fresh, 5 = Very Sore)',
-                    val: muscleSoreness,
-                    setter: setMuscleSoreness,
-                  },
-                  {
-                    label: 'Stress Level (1 = Calm, 5 = High Stress)',
-                    val: stressLevel,
-                    setter: setStressLevel,
-                  },
-                ] as const
-              ).map((row) => (
-                <div key={row.label}>
-                  <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    {row.label}
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {([1, 2, 3, 4, 5] as const).map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => row.setter(row.val === n ? undefined : n)}
-                        className={`py-2 rounded-xl text-xs font-bold tabular-nums transition-colors ${
-                          row.val === n
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-
-              {/* Pain or Discomfort Flag */}
-              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-                    Any Pain or Joint Discomfort?
+            {(
+              [
+                {
+                  label: t('checkin.sleepQuality'),
+                  low: t('checkin.scale.poor'),
+                  high: t('checkin.scale.excellent'),
+                  val: sleepQuality,
+                  setter: setSleepQuality,
+                },
+                {
+                  label: t('checkin.energy'),
+                  low: t('checkin.scale.low'),
+                  high: t('checkin.scale.great'),
+                  val: energyLevel,
+                  setter: setEnergyLevel,
+                },
+                {
+                  label: t('checkin.soreness'),
+                  low: t('checkin.scale.fresh'),
+                  high: t('checkin.scale.verySore'),
+                  val: muscleSoreness,
+                  setter: setMuscleSoreness,
+                },
+                {
+                  label: t('checkin.stress'),
+                  low: t('checkin.scale.calm'),
+                  high: t('checkin.scale.high'),
+                  val: stressLevel,
+                  setter: setStressLevel,
+                },
+              ] as const
+            ).map((row) => (
+              <div key={row.label} className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-ink">{row.label}</span>
+                  <span className="text-ink-3">
+                    {row.low} — {row.high}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setHasPain(!hasPain)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                      hasPain
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {hasPain ? 'Yes — Pain Reported' : 'No Pain'}
-                  </button>
                 </div>
-
-                {hasPain && (
-                  <div className="space-y-2.5 pt-1">
-                    <div className="flex flex-wrap gap-1.5">
-                      {PAIN_AREAS.map((area) => {
-                        const active = selectedPainAreas.includes(area);
-                        return (
-                          <button
-                            key={area}
-                            type="button"
-                            onClick={() =>
-                              setSelectedPainAreas(
-                                active
-                                  ? selectedPainAreas.filter((a) => a !== area)
-                                  : [...selectedPainAreas, area]
-                              )
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                              active
-                                ? 'bg-rose-600 text-white'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            {area}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['mild', 'moderate', 'severe'] as const).map((sev) => (
-                        <button
-                          key={sev}
-                          type="button"
-                          onClick={() => setPainSeverity(sev)}
-                          className={`py-1.5 rounded-lg text-xs font-bold capitalize ${
-                            painSeverity === sev
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {sev}
-                        </button>
-                      ))}
-                    </div>
-
-                    <input
-                      type="text"
-                      value={painNote}
-                      onChange={(e) => setPainNote(e.target.value)}
-                      placeholder="Optional note (e.g. tight right shoulder on bench)..."
-                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-100 dark:bg-slate-800"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold mb-1">
-                  Optional Notes
-                </label>
-                <input
-                  type="text"
-                  value={recNotes}
-                  onChange={(e) => setRecNotes(e.target.value)}
-                  placeholder="Hydration, steps, travel, general readiness..."
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white"
-              >
-                Save Recovery Check-In
-              </button>
-            </form>
-          )}
-
-          {activeSection === 'body' && (
-            <form onSubmit={handleSaveBody} className="space-y-4">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between text-xs">
-                <span>
-                  7-Day Average:{' '}
-                  <strong>
-                    {weeklyAverageWeight !== null
-                      ? `${weeklyAverageWeight} kg`
-                      : `${latestBodyWeightKg} kg`}
-                  </strong>
-                </span>
-                <span className="text-slate-500">
-                  Gradual goal: {profile.longTermGoalWeightKg} kg
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold mb-1">Date</label>
-                  <input
-                    type="date"
-                    value={bodyDate}
-                    onChange={(e) => setBodyDate(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    Body Weight (kg)
-                  </label>
-                  <input
-                    type="number"
-                    min={30}
-                    max={250}
-                    step="0.1"
-                    value={weightKg}
-                    onChange={(e) => setWeightKg(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl text-sm font-bold tabular-nums bg-slate-100 dark:bg-slate-800"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowInBodyFields(!showInBodyFields)}
-                className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                {showInBodyFields
-                  ? 'Hide InBody & Tape Measurements'
-                  : '+ Add InBody Scan or Tape Measurements (Optional)'}
-              </button>
-
-              {showInBodyFields && (
-                <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-                    <div>
-                      <label className="block font-semibold mb-1">Body Fat (%)</label>
-                      <input
-                        type="number"
-                        min={2}
-                        max={65}
-                        step="0.1"
-                        value={bodyFatPct}
-                        onChange={(e) => setBodyFatPct(e.target.value)}
-                        placeholder="19.2"
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">
-                        Skeletal Muscle (kg)
-                      </label>
-                      <input
-                        type="number"
-                        min={10}
-                        max={100}
-                        step="0.1"
-                        value={muscleMassKg}
-                        onChange={(e) => setMuscleMassKg(e.target.value)}
-                        placeholder="32.3"
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">
-                        Body Fat Mass (kg)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={120}
-                        step="0.1"
-                        value={bodyFatMassKg}
-                        onChange={(e) => setBodyFatMassKg(e.target.value)}
-                        placeholder="13.5"
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">
-                        InBody Score (/100)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={inBodyScore}
-                        onChange={(e) => setInBodyScore(e.target.value)}
-                        placeholder="75"
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">
-                        Visceral Fat Level
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={visceralFat}
-                        onChange={(e) => setVisceralFat(e.target.value)}
-                        placeholder="5"
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Waist (cm)</label>
-                      <input
-                        type="number"
-                        min={40}
-                        max={200}
-                        step="0.5"
-                        value={waistCm}
-                        onChange={(e) => setWaistCm(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Chest (cm)</label>
-                      <input
-                        type="number"
-                        min={50}
-                        max={200}
-                        step="0.5"
-                        value={chestCm}
-                        onChange={(e) => setChestCm(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Arm (cm)</label>
-                      <input
-                        type="number"
-                        min={15}
-                        max={80}
-                        step="0.5"
-                        value={armCm}
-                        onChange={(e) => setArmCm(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold mb-1">Thigh (cm)</label>
-                      <input
-                        type="number"
-                        min={25}
-                        max={120}
-                        step="0.5"
-                        value={thighCm}
-                        onChange={(e) => setThighCm(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold mb-1">Notes</label>
-                <input
-                  type="text"
-                  value={bodyNotes}
-                  onChange={(e) => setBodyNotes(e.target.value)}
-                  placeholder="Morning weigh-in, InBody scan at gym..."
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white"
-              >
-                Save Body Measurement
-              </button>
-            </form>
-          )}
-
-          {activeSection === 'history' && (
-            <div className="space-y-4 text-xs">
-              <div>
-                <h4 className="font-bold text-slate-900 dark:text-slate-100 mb-2">
-                  Body Weight & InBody History
-                </h4>
-                <div className="space-y-1.5">
-                  {bodyMeasurements.map((m) => (
-                    <div
-                      key={m.id}
-                      className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2"
+                <div className="grid grid-cols-5 gap-1.5">
+                  {([1, 2, 3, 4, 5] as const).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={row.val === n}
+                      onClick={() => row.setter(row.val === n ? undefined : n)}
+                      className={`press min-h-11 rounded-control text-sm font-bold tabular-nums ${
+                        row.val === n
+                          ? 'bg-brand text-brand-on'
+                          : 'border border-line bg-surface-2 text-ink-2'
+                      }`}
                     >
-                      <div className="tabular-nums">
-                        <strong>{m.date}</strong>:{' '}
-                        {m.weightKg !== undefined ? `${m.weightKg} kg` : ''}
-                        {m.skeletalMuscleMassKg !== undefined
-                          ? ` · SMM ${m.skeletalMuscleMassKg} kg`
-                          : ''}
-                        {m.bodyFatPercentage !== undefined
-                          ? ` · BF ${m.bodyFatPercentage}%`
-                          : ''}
-                        {m.inBodyScore !== undefined
-                          ? ` · InBody ${m.inBodyScore}/100`
-                          : ''}
-                        {m.isHistoricalEstimate && (
-                          <span className="ml-1.5 text-[10px] text-slate-400">
-                            (Baseline estimate)
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => db.bodyMeasurements.delete(m.id)}
-                        className="p-1 text-rose-500 hover:bg-rose-500/10 rounded"
-                        aria-label="Delete body log"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                      {n}
+                    </button>
                   ))}
                 </div>
               </div>
+            ))}
 
-              <div>
-                <h4 className="font-bold text-slate-900 dark:text-slate-100 mb-2">
-                  Recovery Check-Ins
-                </h4>
-                {recoveryLogs.length === 0 ? (
-                  <p className="text-slate-500">No recovery check-ins logged yet.</p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {recoveryLogs.map((r) => (
-                      <div
-                        key={r.id}
-                        className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2"
-                      >
-                        <div className="tabular-nums">
-                          <strong>{r.date}</strong>: Sleep {r.sleepHours ?? '—'}h ·
-                          Energy {r.energyLevel ?? '—'}/5 · Soreness{' '}
-                          {r.muscleSoreness ?? '—'}/5
-                          {r.proteinGrams ? ` · Protein ${r.proteinGrams}g` : ''}
-                          {r.painReports.length > 0
-                            ? ` · Pain: ${r.painReports.map((p) => p.area).join(', ')}`
-                            : ''}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => db.recoveryLogs.delete(r.id)}
-                          className="p-1 text-rose-500 hover:bg-rose-500/10 rounded"
-                          aria-label="Delete recovery log"
+            {/* Pain / Discomfort */}
+            <Card inset className="space-y-3 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold">{t('checkin.painQuestion')}</span>
+                <Button
+                  size="sm"
+                  variant={hasPain ? 'danger' : 'secondary'}
+                  onClick={() => setHasPain(!hasPain)}
+                >
+                  {hasPain ? t('common.yes') : t('common.no')}
+                </Button>
+              </div>
+
+              {hasPain && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {PAIN_AREAS.map((area) => {
+                      const active = selectedPainAreas.includes(area);
+                      return (
+                        <Chip
+                          key={area}
+                          selected={active}
+                          onClick={() =>
+                            setSelectedPainAreas(
+                              active
+                                ? selectedPainAreas.filter((a) => a !== area)
+                                : [...selectedPainAreas, area]
+                            )
+                          }
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                          {area}
+                        </Chip>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['mild', 'moderate', 'severe'] as const).map((sev) => (
+                      <Button
+                        key={sev}
+                        size="sm"
+                        variant={painSeverity === sev ? 'danger' : 'secondary'}
+                        onClick={() => setPainSeverity(sev)}
+                      >
+                        {sev}
+                      </Button>
                     ))}
                   </div>
-                )}
-              </div>
+                  <Input
+                    type="text"
+                    value={painNote}
+                    onChange={(e) => setPainNote(e.target.value)}
+                    placeholder={t('checkin.painNote')}
+                  />
+                </div>
+              )}
+            </Card>
+
+            <Field label={t('common.notes')}>
+              <Input
+                type="text"
+                value={recNotes}
+                onChange={(e) => setRecNotes(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
+
+        {activeTab === 'weight' && (
+          <div className="space-y-4">
+            <Card inset className="grid grid-cols-2 gap-3 p-3.5">
+              <Stat
+                label={t('home.bodyWeight')}
+                value={weeklyAverageWeight ?? latestBodyWeightKg}
+                unit={t('unit.kg')}
+              />
+              <Stat
+                label={t('home.goal', { n: profile.longTermGoalWeightKg })}
+                value={profile.longTermGoalWeightKg}
+                unit={t('unit.kg')}
+              />
+            </Card>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={t('history.date')}>
+                <Input
+                  type="date"
+                  value={bodyDate}
+                  onChange={(e) => setBodyDate(e.target.value)}
+                />
+              </Field>
+              <Field label={`${t('checkin.bodyWeight')} (${t('unit.kg')})`}>
+                <Input
+                  type="number"
+                  min={30}
+                  max={250}
+                  step="0.1"
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder={String(latestBodyWeightKg)}
+                />
+              </Field>
             </div>
-          )}
-        </div>
+
+            <Field label={t('common.notes')}>
+              <Input
+                type="text"
+                value={bodyNotes}
+                onChange={(e) => setBodyNotes(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
+
+        {activeTab === 'composition' && (
+          <div className="space-y-4">
+            <Notice tone="neutral">{t('progress.bodyCompNote')}</Notice>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t('history.date')}>
+                <Input
+                  type="date"
+                  value={bodyDate}
+                  onChange={(e) => setBodyDate(e.target.value)}
+                />
+              </Field>
+              <Field label={`${t('checkin.bodyWeight')} (${t('unit.kg')})`}>
+                <Input
+                  type="number"
+                  min={30}
+                  max={250}
+                  step="0.1"
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder={String(latestBodyWeightKg)}
+                />
+              </Field>
+              <Field label="Body fat (%)">
+                <Input
+                  type="number"
+                  min={2}
+                  max={65}
+                  step="0.1"
+                  value={bodyFatPct}
+                  onChange={(e) => setBodyFatPct(e.target.value)}
+                />
+              </Field>
+              <Field label="Muscle mass (kg)">
+                <Input
+                  type="number"
+                  min={10}
+                  max={100}
+                  step="0.1"
+                  value={muscleMassKg}
+                  onChange={(e) => setMuscleMassKg(e.target.value)}
+                />
+              </Field>
+              <Field label="Body fat mass (kg)">
+                <Input
+                  type="number"
+                  min={1}
+                  max={120}
+                  step="0.1"
+                  value={bodyFatMassKg}
+                  onChange={(e) => setBodyFatMassKg(e.target.value)}
+                />
+              </Field>
+              <Field label="InBody score (/100)">
+                <Input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={inBodyScore}
+                  onChange={(e) => setInBodyScore(e.target.value)}
+                />
+              </Field>
+              <Field label="Visceral fat level">
+                <Input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={visceralFat}
+                  onChange={(e) => setVisceralFat(e.target.value)}
+                />
+              </Field>
+              <Field label="Waist (cm)">
+                <Input
+                  type="number"
+                  min={40}
+                  max={200}
+                  step="0.5"
+                  value={waistCm}
+                  onChange={(e) => setWaistCm(e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'previous' && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-ink-2">
+                {t('checkin.bodyWeight')} & {t('checkin.bodyComp')}
+              </div>
+              <ListGroup>
+                {bodyMeasurements.map((m) => (
+                  <ListRow
+                    key={m.id}
+                    title={
+                      <span className="flex flex-wrap items-center gap-2 tabular-nums">
+                        <span>{m.date}</span>
+                        {m.isHistoricalEstimate && (
+                          <StatusBadge>{t('checkin.historicalEstimate')}</StatusBadge>
+                        )}
+                      </span>
+                    }
+                    subtitle={[
+                      m.weightKg !== undefined ? `${m.weightKg} ${t('unit.kg')}` : null,
+                      m.skeletalMuscleMassKg !== undefined
+                        ? `SMM ${m.skeletalMuscleMassKg} ${t('unit.kg')}`
+                        : null,
+                      m.bodyFatPercentage !== undefined
+                        ? `BF ${m.bodyFatPercentage}%`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    trailing={
+                      <button
+                        type="button"
+                        aria-label={t('common.delete')}
+                        onClick={() => db.bodyMeasurements.delete(m.id)}
+                        className="p-2 text-danger"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    }
+                  />
+                ))}
+              </ListGroup>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-ink-2">
+                {t('checkin.recovery')}
+              </div>
+              {recoveryLogs.length === 0 ? (
+                <Card>
+                  <EmptyState
+                    title={t('progress.recoveryEmptyTitle')}
+                    body={t('progress.recoveryEmptyBody')}
+                  />
+                </Card>
+              ) : (
+                <ListGroup>
+                  {recoveryLogs.map((r) => (
+                    <ListRow
+                      key={r.id}
+                      title={r.date}
+                      subtitle={[
+                        r.sleepHours !== undefined ? `${r.sleepHours}h` : null,
+                        r.energyLevel !== undefined ? `E ${r.energyLevel}/5` : null,
+                        r.muscleSoreness !== undefined ? `S ${r.muscleSoreness}/5` : null,
+                        r.painReports.length > 0
+                          ? r.painReports.map((p) => p.area).join(', ')
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      trailing={
+                        <button
+                          type="button"
+                          aria-label={t('common.delete')}
+                          onClick={() => db.recoveryLogs.delete(r.id)}
+                          className="p-2 text-danger"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      }
+                    />
+                  ))}
+                </ListGroup>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+    </Sheet>
   );
 }

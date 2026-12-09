@@ -1,30 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Activity,
   Award,
   BatteryCharging,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronRight,
-  Dumbbell,
-  FileText,
+  Circle,
   Footprints,
   HeartPulse,
-  Moon,
+  Minus,
   Play,
   Scale,
-  Sparkles,
   TrendingDown,
   TrendingUp,
   WifiOff,
+  X,
 } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
-import { tr } from '../../i18n/translations';
+import { localName, useT } from '../../i18n';
 import {
-  DAY_SHORT_EN,
-  DAY_SHORT_TH,
   formatHumanDate,
   getDayOfWeekIndex,
   getWeekStartMonday,
@@ -35,15 +29,21 @@ import { generateRoutineRecommendations } from '../../services/recommendationEng
 import {
   calculateTotalBarbellLoadKg,
   computeExerciseBestMetrics,
-  getShortConventionBadge,
 } from '../../services/weightCalculations';
+import {
+  Button,
+  Card,
+  InfoTip,
+  Section,
+  Stat,
+  StatusBadge,
+} from '../ui';
 
 export function HomeScreen() {
   const {
     profile,
     settings,
     exercisesMap,
-    routines,
     routinesMap,
     weeklyTemplate,
     weekOverridesMap,
@@ -53,27 +53,21 @@ export function HomeScreen() {
     latestBodyWeightKg,
     recoveryLogs,
     isOnline,
-    offlineReady,
     startRoutineWorkout,
     setIsWorkoutLoggerOpen,
     setIsBodyRecoveryModalOpen,
-    setIsWeeklyReportModalOpen,
     setActiveTab,
     applyRecommendation,
     acceptAllSuitableRecommendations,
   } = useApp();
 
-  const lang = settings.language;
+  const { t, lang } = useT();
   const todayIso = toLocalIsoDate();
   const todayDayIdx = getDayOfWeekIndex(todayIso);
   const weekStartMonday = getWeekStartMonday(todayIso);
   const weekOverride = weekOverridesMap.get(weekStartMonday) ?? null;
 
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(todayDayIdx);
-  const [overrideInputFor, setOverrideInputFor] = useState<{
-    exId: string;
-    value: string;
-  } | null>(null);
 
   const weekSchedule = useMemo(
     () =>
@@ -90,7 +84,6 @@ export function HomeScreen() {
   const viewedDay = weekSchedule[selectedDayIdx] ?? weekSchedule[todayDayIdx];
   const isViewingToday = selectedDayIdx === todayDayIdx;
 
-  // Recommendations for viewed day's routine
   const viewedRecommendations = useMemo(() => {
     if (!viewedDay?.routine || viewedDay.routine.kind === 'running') return [];
     return generateRoutineRecommendations({
@@ -113,7 +106,6 @@ export function HomeScreen() {
     [viewedRecommendations]
   );
 
-  // Weekly progress counts
   const plannedSessionsThisWeek = weekSchedule.filter((d) => Boolean(d.routine)).length;
   const completedSessionsThisWeek = weekSchedule.reduce(
     (sum, d) =>
@@ -124,12 +116,11 @@ export function HomeScreen() {
     0
   );
 
-  // Big 3 PR / e1RM summary
   const big3Metrics = useMemo(() => {
     const lifts = [
-      { id: 'barbell-squat', short: 'Squat' },
-      { id: 'barbell-bench-press', short: 'Bench' },
-      { id: 'barbell-deadlift', short: 'Deadlift' },
+      { id: 'barbell-squat', short: lang === 'th' ? 'สควอท' : 'Squat' },
+      { id: 'barbell-bench-press', short: lang === 'th' ? 'เบนช์' : 'Bench' },
+      { id: 'barbell-deadlift', short: lang === 'th' ? 'เดดลิฟท์' : 'Deadlift' },
     ] as const;
 
     return lifts.map((l) => ({
@@ -142,9 +133,8 @@ export function HomeScreen() {
         settings.barbellWeightKg
       ),
     }));
-  }, [workouts, settings.barbellWeightKg]);
+  }, [workouts, settings.barbellWeightKg, lang]);
 
-  // Next scheduled training day (for Rest Day recovery view)
   const nextScheduledTrainingDay = useMemo(() => {
     for (let offset = 1; offset <= 7; offset++) {
       const idx = (selectedDayIdx + offset) % 7;
@@ -157,277 +147,293 @@ export function HomeScreen() {
 
   const latestRecovery = recoveryLogs[0] ?? null;
 
-  const dayShorts = lang === 'th' ? DAY_SHORT_TH : DAY_SHORT_EN;
+  const activeDoneSets = activeWorkout
+    ? activeWorkout.exercises.reduce(
+        (sum, ex) => sum + ex.sets.filter((s) => s.completed).length,
+        0
+      )
+    : 0;
 
   return (
-    <div className="space-y-4">
-      {/* Top Greeting & Status Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>{formatHumanDate(todayIso, lang)}</span>
-            <span>·</span>
-            <span className="truncate max-w-[180px] sm:max-w-none">{profile.gymName}</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50 mt-0.5">
-            MyStrength
-          </h1>
+    <div className="space-y-5">
+      {/* 1. Compact Greeting, Date & Gym Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">MyStrength</h1>
+          <p className="mt-0.5 text-sm text-ink-2">
+            {formatHumanDate(todayIso, lang)} · {profile.gymName}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {!isOnline ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300">
-              <WifiOff className="w-3 h-3" />
-              Offline
-            </span>
-          ) : (
-            offlineReady && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="w-3 h-3" />
-                {tr(lang, 'offlineReady')}
-              </span>
-            )
+        <div className="flex items-center gap-2">
+          {!isOnline && (
+            <StatusBadge tone="warn" icon={<WifiOff className="h-3 w-3" aria-hidden />}>
+              {t('common.offline')}
+            </StatusBadge>
           )}
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<HeartPulse className="h-4 w-4 text-danger" aria-hidden />}
             onClick={() => setIsBodyRecoveryModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs"
           >
-            <HeartPulse className="w-3.5 h-3.5 text-rose-500" />
-            <span>Check-in</span>
-          </button>
+            {t('home.checkInShort')}
+          </Button>
         </div>
-      </div>
+      </header>
 
-      {/* Active Unfinished Workout Banner (if present) */}
+      {/* 2. Unfinished Workout Card (when activeWorkout exists; mini-bar is hidden on Home) */}
       {activeWorkout && (
-        <motion.div
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="p-4 rounded-2xl bg-blue-600 text-white shadow-lg flex items-center justify-between gap-3"
-        >
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-blue-100">
-              Unfinished Session Auto-Saved
+        <Card className="border-brand/40 p-4">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <StatusBadge tone="brand" icon={<Play className="h-3 w-3 fill-current" aria-hidden />}>
+                {t('home.unfinishedWorkout')}
+              </StatusBadge>
+              <span className="text-xs text-ink-2 tabular-nums">
+                {t('home.startedOn', { date: activeWorkout.date })}
+              </span>
             </div>
-            <div className="text-base font-bold mt-0.5">{activeWorkout.routineName}</div>
-            <div className="text-xs text-blue-100 mt-0.5 tabular-nums">
-              {
-                activeWorkout.exercises.reduce(
-                  (s, e) => s + e.sets.filter((st) => st.completed).length,
-                  0
-                )
-              }{' '}
-              sets completed · Started {activeWorkout.date}
+
+            <div>
+              <h2 className="text-lg font-bold">{activeWorkout.routineName}</h2>
+              <p className="mt-0.5 text-sm text-ink-2 tabular-nums">
+                {t('home.setsCompleted', { n: activeDoneSets })}
+              </p>
             </div>
+
+            <Button
+              variant="primary"
+              size="lg"
+              block
+              icon={<Play className="h-4 w-4 fill-current" aria-hidden />}
+              onClick={() => setIsWorkoutLoggerOpen(true)}
+            >
+              {t('home.resumeWorkout')}
+            </Button>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsWorkoutLoggerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-white text-blue-700 hover:bg-blue-50 shrink-0 shadow-xs"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            {tr(lang, 'continueWorkout')}
-          </button>
-        </motion.div>
+        </Card>
       )}
 
-      {/* Weekly Mon–Sun Calendar Strip */}
-      <div className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs">
-        <div className="flex items-center justify-between mb-2.5 px-1">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Weekly Training Schedule
-          </span>
-          {!isViewingToday && (
+      {/* 3. Weekly Schedule (7-day selector with icon+shape status indicators) */}
+      <Section
+        title={t('home.thisWeek')}
+        action={
+          !isViewingToday && (
             <button
               type="button"
               onClick={() => setSelectedDayIdx(todayDayIdx)}
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              className="text-sm font-semibold text-brand-ink hover:underline"
             >
-              Back to Today
+              {t('home.backToToday')}
             </button>
-          )}
-        </div>
+          )
+        }
+      >
+        <Card className="p-2.5">
+          <div className="grid grid-cols-7 gap-1">
+            {weekSchedule.map((day, idx) => {
+              const isToday = idx === todayDayIdx;
+              const isSelected = idx === selectedDayIdx;
+              const isCompleted = day.completedWorkouts.some(
+                (w) => w.status === 'completed'
+              );
+              const isPartial =
+                !isCompleted &&
+                day.completedWorkouts.some((w) => w.status === 'partial');
+              const isSkipped = day.isSkippedOverride && !isCompleted && !isPartial;
+              const dayNumber = Number(day.date.split('-')[2]);
 
-        <div className="grid grid-cols-7 gap-1.5">
-          {weekSchedule.map((day, idx) => {
-            const isToday = idx === todayDayIdx;
-            const isSelected = idx === selectedDayIdx;
-            const hasCompleted = day.completedWorkouts.some(
-              (w) => w.status === 'completed' || w.status === 'partial'
-            );
-            const dayNumber = Number(day.date.split('-')[2]);
-
-            return (
-              <button
-                key={day.date}
-                type="button"
-                onClick={() => setSelectedDayIdx(idx)}
-                className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center transition-all relative ${
-                  isSelected
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : isToday
-                      ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400 border border-blue-500/30'
-                      : 'bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span
-                  className={`text-[10px] font-semibold ${
-                    isSelected ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+              return (
+                <button
+                  key={day.date}
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-label={`${t(`day.${idx}`)} ${dayNumber}`}
+                  onClick={() => setSelectedDayIdx(idx)}
+                  className={`press flex min-h-14 flex-col items-center justify-center rounded-control px-1 py-1.5 transition-colors ${
+                    isSelected
+                      ? 'bg-brand text-brand-on'
+                      : isToday
+                        ? 'bg-brand-soft text-brand-ink'
+                        : 'text-ink-2 hover:bg-surface-2 hover:text-ink'
                   }`}
                 >
-                  {dayShorts[idx]}
-                </span>
-                <span className="text-sm font-bold tabular-nums mt-0.5">{dayNumber}</span>
-                <div className="mt-1 h-2 flex items-center justify-center">
-                  {hasCompleted ? (
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isSelected ? 'bg-emerald-300' : 'bg-emerald-500'
-                      }`}
-                    />
-                  ) : day.routine ? (
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isSelected
-                          ? 'bg-white'
-                          : day.routine.kind === 'running'
-                            ? 'bg-cyan-500'
-                            : 'bg-blue-500'
-                      }`}
-                    />
-                  ) : (
-                    <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      isSelected ? 'text-brand-on/80' : 'text-ink-3'
+                    }`}
+                  >
+                    {t(`dayShort.${idx}`)}
+                  </span>
+                  <span className="mt-0.5 text-sm font-bold tabular-nums">
+                    {dayNumber}
+                  </span>
+                  <span className="mt-1 flex h-3.5 items-center justify-center">
+                    {isCompleted ? (
+                      <Check
+                        className={`h-3.5 w-3.5 ${
+                          isSelected ? 'text-brand-on' : 'text-success'
+                        }`}
+                        aria-hidden
+                      />
+                    ) : isPartial ? (
+                      <Circle
+                        className={`h-2.5 w-2.5 ${
+                          isSelected ? 'text-brand-on' : 'text-warn'
+                        }`}
+                        aria-hidden
+                      />
+                    ) : isSkipped ? (
+                      <X
+                        className={`h-3 w-3 ${
+                          isSelected ? 'text-brand-on/80' : 'text-ink-3'
+                        }`}
+                        aria-hidden
+                      />
+                    ) : day.routine ? (
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          isSelected ? 'bg-brand-on' : 'bg-brand'
+                        }`}
+                        aria-hidden
+                      />
+                    ) : (
+                      <Minus
+                        className={`h-3 w-3 ${
+                          isSelected ? 'text-brand-on/60' : 'text-ink-3'
+                        }`}
+                        aria-hidden
+                      />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      </Section>
 
-      {/* Main Hero Card: Training Day vs Rest Day Recovery View */}
+      {/* 4. Today's Workout OR Rest Day */}
       {viewedDay.routine ? (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800">
+        <Card className="overflow-hidden">
+          <div className="space-y-4 p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-blue-500/12 text-blue-600 dark:text-blue-400">
-                    {isViewingToday ? tr(lang, 'todayWorkout') : `${viewedDay.dayName} Plan`}
+                  <span className="text-xs font-semibold text-brand-ink">
+                    {isViewingToday
+                      ? t('home.todaysWorkout')
+                      : t('home.dayWorkout', { day: t(`day.${viewedDay.dayIndex}`) })}
                   </span>
                   {viewedDay.isOverriddenThisWeek && (
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300">
-                      Adjusted This Week
-                    </span>
+                    <StatusBadge tone="warn">{t('home.adjustedThisWeek')}</StatusBadge>
                   )}
                   {viewedDay.completedWorkouts.some((w) => w.status === 'completed') && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      <Check className="w-3 h-3" />
-                      Completed
-                    </span>
+                    <StatusBadge
+                      tone="success"
+                      icon={<Check className="h-3 w-3" aria-hidden />}
+                    >
+                      {t('status.completed')}
+                    </StatusBadge>
                   )}
                 </div>
-                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-50 mt-1.5">
-                  {lang === 'th' && viewedDay.routine.nameTh
-                    ? viewedDay.routine.nameTh
-                    : viewedDay.routine.name}
+
+                <h2 className="text-xl font-bold tracking-tight">
+                  {localName(viewedDay.routine, lang)}
                 </h2>
+
                 {viewedDay.routine.subtitle && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {viewedDay.routine.subtitle}
+                  <p className="text-sm text-ink-2">{viewedDay.routine.subtitle}</p>
+                )}
+
+                {viewedDay.routine.kind !== 'running' && (
+                  <p className="text-xs font-medium text-ink-3">
+                    {t('unit.exercises', {
+                      n: viewedDay.routine.exercises.filter((i) => i.enabled).length,
+                    })}
                   </p>
                 )}
               </div>
 
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="ghost"
                 onClick={() => setActiveTab('program')}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline shrink-0"
+                className="shrink-0"
               >
-                Edit Plan
-              </button>
+                {t('home.editPlan')}
+              </Button>
             </div>
 
-            {/* Barbell Convention Notice when Barbell exercises are present */}
-            {viewedDay.routine.exercises.some(
-              (i) => exercisesMap.get(i.exerciseId)?.weightConvention === 'barbell'
-            ) && (
-              <div className="mt-3 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
-                <span>
-                  <strong>Barbell weights:</strong> Combined plates on both sides (excl.{' '}
-                  {settings.barbellWeightKg} kg bar
-                  {settings.barbellWeightVerified ? '' : ' assumption'})
-                </span>
-              </div>
+            {/* Primary Start / Resume Action BEFORE Exercise List */}
+            {activeWorkout && activeWorkout.routineId === viewedDay.routine.id ? (
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                icon={<Play className="h-4 w-4 fill-current" aria-hidden />}
+                onClick={() => setIsWorkoutLoggerOpen(true)}
+              >
+                {t('home.resumeWorkout')}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                icon={<Play className="h-4 w-4 fill-current" aria-hidden />}
+                onClick={() =>
+                  startRoutineWorkout(
+                    viewedDay.routine,
+                    undefined,
+                    isViewingToday ? todayIso : viewedDay.date
+                  )
+                }
+              >
+                {isViewingToday
+                  ? t('home.startWorkout')
+                  : t('home.startDayWorkout', {
+                      day: t(`day.${viewedDay.dayIndex}`),
+                    })}
+              </Button>
             )}
-
-            {/* Primary CTA: Start or Continue Workout */}
-            <div className="mt-4 flex flex-wrap gap-2.5">
-              {activeWorkout && activeWorkout.routineId === viewedDay.routine.id ? (
-                <button
-                  type="button"
-                  onClick={() => setIsWorkoutLoggerOpen(true)}
-                  className="flex-1 min-w-[200px] h-12 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-colors"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  {tr(lang, 'continueWorkout')}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    startRoutineWorkout(
-                      viewedDay.routine,
-                      undefined,
-                      isViewingToday ? todayIso : viewedDay.date
-                    )
-                  }
-                  className="flex-1 min-w-[200px] h-12 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs transition-colors"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  {isViewingToday
-                    ? tr(lang, 'startWorkout')
-                    : `Start ${viewedDay.dayName} Workout`}
-                </button>
-              )}
-            </div>
           </div>
 
-          {/* Exercise Overview & Recommended Weights */}
+          {/* Exercise Preview or Running Preview */}
           {viewedDay.routine.kind === 'running' ? (
-            <div className="p-4 sm:p-5 flex items-center justify-between gap-3 bg-cyan-500/5">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
-                  <Footprints className="w-5 h-5" />
+            <div className="flex items-center gap-3 border-t border-line bg-surface-2/60 px-4 py-3.5 sm:px-5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand-ink">
+                <Footprints className="h-5 w-5" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold nowrap-unit">
+                  {t('run.target', { n: viewedDay.routine.runningTarget?.distanceKm ?? 5 })}
+                  {' · '}
+                  {t(
+                    `run.effort.${viewedDay.routine.runningTarget?.intensity ?? 'Easy'}`
+                  )}
                 </div>
-                <div>
-                  <div className="text-sm font-bold">
-                    {viewedDay.routine.runningTarget?.distanceKm ?? 5} km ·{' '}
-                    {viewedDay.routine.runningTarget?.intensity ?? 'Easy'} Intensity
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Optional duration, average pace, heart rate & perceived effort
-                  </div>
-                </div>
+                <div className="text-xs text-ink-2">{t('run.subtitle')}</div>
               </div>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {actionableRecs.length > 0 && (
-                <div className="px-4 py-2.5 bg-emerald-500/8 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    {actionableRecs.length} weight adjustment
-                    {actionableRecs.length > 1 ? 's' : ''} recommended
+            <div className="divide-y divide-line border-t border-line">
+              {actionableRecs.length > 1 && (
+                <div className="flex items-center justify-between gap-2 bg-success-soft px-4 py-2.5 sm:px-5">
+                  <span className="text-xs font-semibold text-success">
+                    {t('home.suggestedWeight', {
+                      prev: actionableRecs[0].previousWeightKg ?? '',
+                      next: actionableRecs[0].suggestedWeightKg,
+                    })}
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
+                    variant="success"
                     onClick={() => acceptAllSuitableRecommendations(actionableRecs)}
-                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500"
                   >
-                    Accept All
-                  </button>
+                    {t('home.acceptAll', { n: actionableRecs.length })}
+                  </Button>
                 </div>
               )}
 
@@ -445,139 +451,91 @@ export function HomeScreen() {
                     rec.suggestedWeightKg !== item.recommendedWeightKg;
 
                   return (
-                    <div key={item.id} className="px-4 py-3 sm:px-5 space-y-1.5">
+                    <div key={item.id} className="space-y-2 px-4 py-3 sm:px-5">
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                              {lang === 'th' && def.nameTh ? def.nameTh : def.name}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[0.9375rem] font-semibold">
+                              {localName(def, lang)}
                             </span>
                             {item.temporarilySkipped && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-600">
-                                Skipped Today
-                              </span>
+                              <StatusBadge tone="warn">
+                                {t('home.skippedToday')}
+                              </StatusBadge>
                             )}
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                            {item.targetSets} sets ×{' '}
+                          <div className="mt-0.5 text-xs text-ink-2 tabular-nums">
+                            {t('unit.sets', { n: item.targetSets })} ×{' '}
                             {item.repRangeMin &&
                             item.repRangeMax &&
                             item.repRangeMax > item.repRangeMin
                               ? `${item.repRangeMin}–${item.repRangeMax}`
-                              : item.targetReps}{' '}
-                            reps · {getShortConventionBadge(def.weightConvention, lang)}
+                              : item.targetReps}
+                            {' · '}
+                            {t(`conv.${def.weightConvention}.short`)}
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0">
-                          <div className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-slate-50">
-                            {item.recommendedWeightKg} kg
-                            {def.weightConvention === 'dumbbell' ? '/hand' : ''}
+                        <div className="shrink-0 text-right tabular-nums">
+                          <div className="text-sm font-bold nowrap-unit">
+                            {item.recommendedWeightKg} {t('unit.kg')}
+                            {def.weightConvention === 'dumbbell' ? t('unit.perHand') : ''}
                           </div>
                           {def.weightConvention === 'barbell' &&
                             settings.showTotalBarbellLoadSecondary && (
-                              <div className="text-[11px] text-slate-400 tabular-nums">
-                                Total:{' '}
-                                {calculateTotalBarbellLoadKg(
-                                  item.recommendedWeightKg,
-                                  settings.barbellWeightKg
-                                )}{' '}
-                                kg
+                              <div className="text-xs text-ink-3 nowrap-unit">
+                                {t('conv.totalLoad', {
+                                  n: calculateTotalBarbellLoadKg(
+                                    item.recommendedWeightKg,
+                                    settings.barbellWeightKg
+                                  ),
+                                })}
                               </div>
                             )}
                           {!item.isCalibrated && (
-                            <span className="inline-block text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                              Conservative start
-                            </span>
+                            <div className="text-[11px] font-medium text-warn">
+                              {t('home.firstSession')}
+                            </div>
                           )}
                         </div>
                       </div>
 
-                      {/* Inline Actionable Recommendation Banner */}
                       {rec && hasWeightChange && (
-                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="space-y-2 rounded-control bg-surface-2 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span
-                              className={`font-bold inline-flex items-center gap-1 tabular-nums ${
-                                rec.action === 'increase'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-rose-600 dark:text-rose-400'
+                              className={`inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums ${
+                                rec.action === 'increase' ? 'text-success' : 'text-danger'
                               }`}
                             >
                               {rec.action === 'increase' ? (
-                                <TrendingUp className="w-3.5 h-3.5" />
+                                <TrendingUp className="h-3.5 w-3.5" aria-hidden />
                               ) : (
-                                <TrendingDown className="w-3.5 h-3.5" />
+                                <TrendingDown className="h-3.5 w-3.5" aria-hidden />
                               )}
-                              Suggested: {item.recommendedWeightKg} kg →{' '}
-                              {rec.suggestedWeightKg} kg
+                              {t('home.suggestedWeight', {
+                                prev: item.recommendedWeightKg,
+                                next: rec.suggestedWeightKg,
+                              })}
                             </span>
-                            <span className="text-[10px] uppercase font-semibold text-slate-400">
-                              {rec.confidence} confidence
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-600 dark:text-slate-300">
-                            {rec.reason}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <button
-                              type="button"
-                              onClick={() => applyRecommendation(rec, 'accepted')}
-                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-500"
-                            >
-                              Accept {rec.suggestedWeightKg} kg
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => applyRecommendation(rec, 'rejected')}
-                              className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
-                            >
-                              Reject
-                            </button>
-                            {overrideInputFor?.exId === item.exerciseId ? (
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="0.5"
-                                  value={overrideInputFor.value}
-                                  onChange={(e) =>
-                                    setOverrideInputFor({
-                                      exId: item.exerciseId,
-                                      value: e.target.value,
-                                    })
-                                  }
-                                  className="w-16 px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 tabular-nums"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const num = Number(overrideInputFor.value);
-                                    if (Number.isFinite(num) && num >= 0) {
-                                      applyRecommendation(rec, 'overridden', num);
-                                      setOverrideInputFor(null);
-                                    }
-                                  }}
-                                  className="px-2 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white"
-                                >
-                                  Save
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOverrideInputFor({
-                                    exId: item.exerciseId,
-                                    value: String(rec.suggestedWeightKg),
-                                  })
-                                }
-                                className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={() => applyRecommendation(rec, 'accepted')}
                               >
-                                Override
-                              </button>
-                            )}
+                                {t('home.accept', { n: rec.suggestedWeightKg })}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => applyRecommendation(rec, 'rejected')}
+                              >
+                                {t('home.keep')}
+                              </Button>
+                            </div>
                           </div>
+                          <InfoTip label={t('workout.whyWeight')}>{rec.reason}</InfoTip>
                         </div>
                       )}
                     </div>
@@ -585,236 +543,203 @@ export function HomeScreen() {
                 })}
             </div>
           )}
-        </div>
+        </Card>
       ) : (
-        /* REST DAY RECOVERY VIEW (Never an empty workout box!) */
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <BatteryCharging className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                  {viewedDay.slot.restLabel ?? 'Recovery Day'}
-                </span>
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-50">
-                  {tr(lang, 'restDayTitle')}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Strength adapts during recovery between your PPL and Big-3 sessions.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800">
-              <div className="font-bold text-slate-800 dark:text-slate-100">
-                Daily Activity
-              </div>
-              <div className="text-slate-500 dark:text-slate-400 mt-0.5">
-                Light walking (~{profile.dailyStepsBaseline.toLocaleString()} steps) & mobility
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800">
-              <div className="font-bold text-slate-800 dark:text-slate-100">
-                Protein & Nutrition
-              </div>
-              <div className="text-slate-500 dark:text-slate-400 mt-0.5">
-                {profile.proteinMinGrams}–{profile.proteinMaxGrams} g protein ({profile.nutritionRoutine})
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800">
-              <div className="font-bold text-slate-800 dark:text-slate-100">
-                Next Scheduled Session
-              </div>
-              <div className="text-slate-500 dark:text-slate-400 mt-0.5">
-                {nextScheduledTrainingDay?.routine
-                  ? `${nextScheduledTrainingDay.dayName}: ${nextScheduledTrainingDay.routine.name}`
-                  : 'Custom flexible schedule'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setIsBodyRecoveryModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
-            >
-              Log Today&apos;s Recovery & Weight
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('program')}
-              className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
-            >
-              Move a Workout to Today
-            </button>
-            {routines.filter((r) => !r.isArchived).length > 0 && (
-              <button
-                type="button"
-                onClick={() => startRoutineWorkout(null, 'Unscheduled Training Session')}
-                className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
-              >
-                + Start Custom Session
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Meaningful Recovery / Readiness Insight (if recent recovery logged) */}
-      {latestRecovery && (
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <Moon className="w-4 h-4" />
+        /* Rest Day Recovery Card */
+        <Card className="space-y-4 p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-success-soft text-success">
+              <BatteryCharging className="h-6 w-6" aria-hidden />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                Latest Recovery ({latestRecovery.date})
+              <span className="text-xs font-semibold text-success">
+                {viewedDay.slot.restLabel === 'Complete Rest'
+                  ? t('program.completeRest')
+                  : t('status.rest')}
+              </span>
+              <h2 className="text-xl font-bold">{t('home.restDay')}</h2>
+              <p className="mt-0.5 text-sm text-ink-2">{t('home.restBody')}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="rounded-control bg-surface-2 p-3 text-xs">
+              <div className="font-semibold text-ink">
+                {t('home.dailyActivity', {
+                  steps: profile.dailyStepsBaseline.toLocaleString(),
+                })}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                Sleep: {latestRecovery.sleepHours ?? '—'}h · Energy:{' '}
-                {latestRecovery.energyLevel ?? '—'}/5 · Soreness:{' '}
-                {latestRecovery.muscleSoreness ?? '—'}/5
-                {latestRecovery.painReports.length > 0
-                  ? ` · ⚠️ ${latestRecovery.painReports.map((p) => p.area).join(', ')}`
-                  : ''}
+            </div>
+            <div className="rounded-control bg-surface-2 p-3 text-xs">
+              <div className="font-semibold text-ink">
+                {t('home.proteinTarget', {
+                  min: profile.proteinMinGrams,
+                  max: profile.proteinMaxGrams,
+                })}
+              </div>
+            </div>
+            <div className="rounded-control bg-surface-2 p-3 text-xs">
+              <div className="text-ink-3">{t('home.nextWorkout')}</div>
+              <div className="mt-0.5 font-semibold text-ink">
+                {nextScheduledTrainingDay?.routine
+                  ? `${t(`dayShort.${nextScheduledTrainingDay.dayIndex}`)}: ${localName(
+                      nextScheduledTrainingDay.routine,
+                      lang
+                    )}`
+                  : '—'}
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsBodyRecoveryModalOpen(true)}
-            className="text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0"
-          >
-            Update
-          </button>
-        </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              onClick={() => setIsBodyRecoveryModalOpen(true)}
+            >
+              {t('home.recoveryCheckIn')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => startRoutineWorkout(null, t('home.startOptional'))}
+            >
+              {t('home.startOptional')}
+            </Button>
+          </div>
+        </Card>
       )}
 
-      {/* Key Progression Snapshot Cards: Weekly Adherence + Body Weight + Weekly Report */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>{tr(lang, 'weeklyCompleted')}</span>
-            <Calendar className="w-3.5 h-3.5 text-blue-500" />
-          </div>
-          <div className="text-xl font-extrabold tabular-nums mt-1">
-            {completedSessionsThisWeek}{' '}
-            <span className="text-sm font-semibold text-slate-400">
-              / {plannedSessionsThisWeek}
-            </span>
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            {trainingWorkouts.filter((w) => w.status !== 'skipped').length} total logged workouts
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIsBodyRecoveryModalOpen(true)}
-          className="text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 transition-colors"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>{tr(lang, 'bodyWeight')}</span>
-            <Scale className="w-3.5 h-3.5 text-emerald-500" />
-          </div>
-          <div className="text-xl font-extrabold tabular-nums mt-1">
-            {latestBodyWeightKg} <span className="text-sm font-semibold">kg</span>
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {tr(lang, 'goalGradual')}: {profile.longTermGoalWeightKg} kg
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setIsWeeklyReportModalOpen(true)}
-          className="col-span-2 sm:col-span-1 text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 transition-colors flex sm:block items-center justify-between"
-        >
-          <div>
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <FileText className="w-3.5 h-3.5 text-violet-500" />
-              <span>{tr(lang, 'weeklyReport')}</span>
+      {/* 5. Recent Activity & Key Stats */}
+      <Section title={t('home.summary')}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Card className="p-4">
+            <div className="flex items-start justify-between gap-2">
+              <Stat
+                label={t('home.thisWeek')}
+                value={t('home.workoutsThisWeek', {
+                  done: completedSessionsThisWeek,
+                  planned: plannedSessionsThisWeek,
+                })}
+                hint={t('home.totalLogged', {
+                  n: trainingWorkouts.filter((w) => w.status !== 'skipped').length,
+                })}
+              />
+              <Calendar className="h-4 w-4 shrink-0 text-brand-ink" aria-hidden />
             </div>
-            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-1">
-              1-Tap Copy for ChatGPT
-            </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Includes plate-only key & sets
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-slate-400 sm:hidden" />
-        </button>
-      </div>
+          </Card>
 
-      {/* Big 3 Powerlifting Snapshot */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4 text-amber-500" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Powerlifting Big 3 Records
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('progress')}
-            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-0.5"
+          <Card
+            className="press cursor-pointer p-4"
+            onClick={() => setIsBodyRecoveryModalOpen(true)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsBodyRecoveryModalOpen(true);
+              }
+            }}
           >
-            Analytics
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+            <div className="flex items-start justify-between gap-2">
+              <Stat
+                label={t('home.bodyWeight')}
+                value={latestBodyWeightKg}
+                unit={t('unit.kg')}
+                hint={t('home.goal', { n: profile.longTermGoalWeightKg })}
+              />
+              <Scale className="h-4 w-4 shrink-0 text-success" aria-hidden />
+            </div>
+          </Card>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          {big3Metrics.map(({ id, short, metrics }) => {
-            const hasTrainingPr = metrics.bestTrainingWeightKg !== null;
-            const baselineSource = metrics.bestEstimated1RmSourceSet;
-            return (
-              <div
-                key={id}
-                className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800"
-              >
-                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  {short}
-                </div>
-                {hasTrainingPr ? (
-                  <>
-                    <div className="text-sm sm:text-base font-extrabold tabular-nums mt-0.5">
-                      {metrics.bestTrainingWeightKg} kg{' '}
-                      <span className="text-xs font-semibold text-slate-400">
-                        ×{metrics.bestTrainingRepsAtWeight}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium tabular-nums">
-                      Training PR (plates)
-                    </div>
-                  </>
-                ) : baselineSource ? (
-                  <>
-                    <div className="text-sm sm:text-base font-extrabold tabular-nums mt-0.5">
-                      {baselineSource.enteredWeightKg} kg{' '}
-                      <span className="text-xs font-semibold text-slate-400">
-                        ×{baselineSource.reps}
-                      </span>
-                    </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                      Nov 19 baseline
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-xs text-slate-400 mt-1">Not logged yet</div>
-                )}
+        {latestRecovery && (
+          <Card className="flex items-center justify-between gap-3 p-3.5">
+            <div className="min-w-0 text-xs">
+              <div className="font-semibold">
+                {t('home.latestCheckIn', { date: latestRecovery.date })}
               </div>
-            );
-          })}
-        </div>
-      </div>
+              <div className="mt-0.5 text-ink-2 tabular-nums">
+                {[
+                  latestRecovery.sleepHours !== undefined
+                    ? t('home.sleepShort', { h: latestRecovery.sleepHours })
+                    : null,
+                  latestRecovery.energyLevel !== undefined
+                    ? t('home.energyShort', { n: latestRecovery.energyLevel })
+                    : null,
+                  latestRecovery.muscleSoreness !== undefined
+                    ? t('home.sorenessShort', { n: latestRecovery.muscleSoreness })
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || t('common.saved')}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setIsBodyRecoveryModalOpen(true)}
+            >
+              {t('common.edit')}
+            </Button>
+          </Card>
+        )}
+
+        {/* Personal Bests */}
+        <Card className="space-y-3 p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Award className="h-4 w-4 text-warn" aria-hidden />
+              <h3 className="text-sm font-semibold">{t('home.personalBests')}</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('progress')}
+              className="inline-flex items-center gap-0.5 text-xs font-semibold text-brand-ink hover:underline"
+            >
+              {t('home.viewAll')}
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {big3Metrics.map(({ id, short, metrics }) => {
+              const hasPr = metrics.bestTrainingWeightKg !== null;
+              const baseline = metrics.bestEstimated1RmSourceSet;
+              return (
+                <div key={id} className="rounded-control bg-surface-2 p-2.5">
+                  <div className="text-xs font-medium text-ink-2">{short}</div>
+                  {hasPr ? (
+                    <>
+                      <div className="mt-0.5 text-sm font-bold tabular-nums nowrap-unit">
+                        {metrics.bestTrainingWeightKg} {t('unit.kg')}
+                        <span className="ml-1 text-xs font-medium text-ink-2">
+                          ×{metrics.bestTrainingRepsAtWeight}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-medium text-success">
+                        {t('conv.barbell.short')}
+                      </div>
+                    </>
+                  ) : baseline ? (
+                    <>
+                      <div className="mt-0.5 text-sm font-bold tabular-nums nowrap-unit">
+                        {baseline.enteredWeightKg} {t('unit.kg')}
+                        <span className="ml-1 text-xs font-medium text-ink-2">
+                          ×{baseline.reps}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-ink-3">
+                        {t('home.nov19Baseline')}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="mt-1 text-xs text-ink-3">{t('home.noPrYet')}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </Section>
     </div>
   );
 }

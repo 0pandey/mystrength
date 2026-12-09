@@ -1,22 +1,21 @@
 import React, { useRef, useState } from 'react';
 import {
-  AlertTriangle,
+  ArrowLeft,
   BookOpen,
-  Check,
-  CheckCircle2,
   Database,
   Download,
+  Dumbbell,
   FileText,
   Globe,
   HeartPulse,
+  Info,
   Laptop,
-  Moon,
   RefreshCw,
   RotateCcw,
-  ShieldAlert,
+  Sliders,
   Smartphone,
-  Sun,
   Tablet,
+  Target,
   Trash2,
   Upload,
   User,
@@ -30,18 +29,38 @@ import {
   resetAllPersonalDataAndReseed,
   resetProgramToInitialTemplate,
 } from '../../db/database';
+import { useT } from '../../i18n';
 import {
   createFullBackupPayload,
   restoreFromBackup,
   validateBackupJson,
   type BackupValidationResult,
 } from '../../services/backupService';
-import { tr } from '../../i18n/translations';
+import {
+  Button,
+  Card,
+  ConfirmDialog,
+  Field,
+  IconButton,
+  Input,
+  ListGroup,
+  ListRow,
+  Notice,
+  PageHeader,
+  Section,
+  Segmented,
+  Select,
+  StatusBadge,
+  toast,
+} from '../ui';
 
 export function MoreScreen() {
   const {
+    route,
+    navigate,
     profile,
     settings,
+    exercises,
     updateSettings,
     activeWorkout,
     isOnline,
@@ -57,29 +76,17 @@ export function MoreScreen() {
     setIsExerciseLibraryModalOpen,
   } = useApp();
 
-  const lang = settings.language;
+  const { t } = useT();
+  const subRoute = route[1] ?? null;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [editingProfile, setEditingProfile] = useState(false);
   const [profileDraft, setProfileDraft] = useState(profile);
-  const [platesInput, setPlatesInput] = useState(
-    settings.availablePlatesKg.join(', ')
-  );
-
-  // Backup / Restore state
+  const [platesInput, setPlatesInput] = useState(settings.availablePlatesKg.join(', '));
   const [backupValidation, setBackupValidation] =
     useState<BackupValidationResult | null>(null);
-  const [statusToast, setStatusToast] = useState<string | null>(null);
-
-  // Danger zone confirmations
-  const [confirmProgramReset, setConfirmProgramReset] = useState(false);
-  const [showDeleteAllBox, setShowDeleteAllBox] = useState(false);
+  const [confirmResetPlan, setConfirmResetPlan] = useState(false);
+  const [showDeleteAll, setShowDeleteAll] = useState(false);
   const [deleteConfirmWord, setDeleteConfirmWord] = useState('');
-
-  const showNotice = (msg: string) => {
-    setStatusToast(msg);
-    setTimeout(() => setStatusToast(null), 3500);
-  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,8 +95,8 @@ export function MoreScreen() {
       id: 'default',
       updatedAt: new Date().toISOString(),
     });
-    setEditingProfile(false);
-    showNotice('Personal profile updated.');
+    toast(t('common.saved'));
+    navigate('more');
   };
 
   const handleExportBackup = async () => {
@@ -104,7 +111,7 @@ export function MoreScreen() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showNotice('Full JSON backup exported.');
+    toast(t('common.saved'));
   };
 
   const handleBackupFileSelected = async (
@@ -122,440 +129,150 @@ export function MoreScreen() {
     payload: BackupPayloadV1,
     mode: 'merge' | 'replace'
   ) => {
-    const res = await restoreFromBackup(payload, mode);
+    await restoreFromBackup(payload, mode);
     setBackupValidation(null);
-    showNotice(
-      mode === 'replace'
-        ? `Backup restored (replaced database with ${res.workoutsImported} records).`
-        : `Backup merged (${res.workoutsImported} new records imported, ${res.duplicatesSkipped} duplicates skipped).`
-    );
+    toast(t('common.saved'));
   };
 
-  // Backup reminder check
-  const daysSinceBackup = settings.lastBackupAt
-    ? Math.floor(
-        (Date.now() - new Date(settings.lastBackupAt).getTime()) /
-          (1000 * 3600 * 24)
-      )
-    : null;
+  // Sub-screen back header
+  const SubHeader = ({ title }: { title: string }) => (
+    <div className="flex items-center gap-2 pt-1">
+      <IconButton label={t('common.back')} onClick={() => navigate('more')}>
+        <ArrowLeft className="h-5 w-5" />
+      </IconButton>
+      <h1 className="text-xl font-bold">{title}</h1>
+    </div>
+  );
 
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
-          More, Reports & Settings
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Profile, ChatGPT reports, offline PWA installation, backups & equipment calibration
-        </p>
+  // ==================== SUB-SCREEN: PROFILE ====================
+  if (subRoute === 'profile') {
+    return (
+      <div className="space-y-4">
+        <SubHeader title={t('more.personalInfo')} />
+        <form onSubmit={handleSaveProfile} className="space-y-4">
+          <Card className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+            <Field label={t('more.gymAndEquipment')}>
+              <Input
+                type="text"
+                value={profileDraft.gymName}
+                onChange={(e) =>
+                  setProfileDraft({ ...profileDraft, gymName: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Level">
+              <Input
+                type="text"
+                value={profileDraft.trainingLevel}
+                onChange={(e) =>
+                  setProfileDraft({ ...profileDraft, trainingLevel: e.target.value })
+                }
+              />
+            </Field>
+            <Field label={`Height (${t('unit.cm')})`}>
+              <Input
+                type="number"
+                value={profileDraft.heightCm}
+                onChange={(e) =>
+                  setProfileDraft({
+                    ...profileDraft,
+                    heightCm: Number(e.target.value) || 178,
+                  })
+                }
+              />
+            </Field>
+            <Field label={`Baseline weight (${t('unit.kg')})`}>
+              <Input
+                type="number"
+                step="0.1"
+                value={profileDraft.baselineWeightKg}
+                onChange={(e) =>
+                  setProfileDraft({
+                    ...profileDraft,
+                    baselineWeightKg: Number(e.target.value) || 70.4,
+                  })
+                }
+              />
+            </Field>
+            <Field label={`Long-term goal (${t('unit.kg')})`}>
+              <Input
+                type="number"
+                step="0.5"
+                value={profileDraft.longTermGoalWeightKg}
+                onChange={(e) =>
+                  setProfileDraft({
+                    ...profileDraft,
+                    longTermGoalWeightKg: Number(e.target.value) || 78,
+                  })
+                }
+              />
+            </Field>
+            <Field label="Daily steps baseline">
+              <Input
+                type="number"
+                step={500}
+                value={profileDraft.dailyStepsBaseline}
+                onChange={(e) =>
+                  setProfileDraft({
+                    ...profileDraft,
+                    dailyStepsBaseline: Number(e.target.value) || 10000,
+                  })
+                }
+              />
+            </Field>
+            <Field label={`Protein min (${t('unit.g')})`}>
+              <Input
+                type="number"
+                value={profileDraft.proteinMinGrams}
+                onChange={(e) =>
+                  setProfileDraft({
+                    ...profileDraft,
+                    proteinMinGrams: Number(e.target.value) || 80,
+                  })
+                }
+              />
+            </Field>
+            <Field label={`Protein max (${t('unit.g')})`}>
+              <Input
+                type="number"
+                value={profileDraft.proteinMaxGrams}
+                onChange={(e) =>
+                  setProfileDraft({
+                    ...profileDraft,
+                    proteinMaxGrams: Number(e.target.value) || 120,
+                  })
+                }
+              />
+            </Field>
+            <Field label={t('more.goals')} className="sm:col-span-2">
+              <Input
+                type="text"
+                value={profileDraft.primaryGoal}
+                onChange={(e) =>
+                  setProfileDraft({ ...profileDraft, primaryGoal: e.target.value })
+                }
+              />
+            </Field>
+          </Card>
+
+          <Button type="submit" variant="primary" size="lg" block>
+            {t('common.save')}
+          </Button>
+        </form>
       </div>
+    );
+  }
 
-      {statusToast && (
-        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-          <Check className="w-4 h-4 shrink-0" />
-          <span>{statusToast}</span>
-        </div>
-      )}
+  // ==================== SUB-SCREEN: EQUIPMENT ====================
+  if (subRoute === 'equipment') {
+    return (
+      <div className="space-y-4">
+        <SubHeader title={t('more.gymAndEquipment')} />
 
-      {/* Safe Service Worker Update Banner (Never triggers auto-reload during an active workout) */}
-      {swUpdateAvailable && !activeWorkout && (
-        <div className="p-3.5 rounded-2xl bg-blue-600 text-white flex items-center justify-between gap-3">
-          <div className="text-xs">
-            <div className="font-bold">New App Update Ready</div>
-            <div className="text-blue-100">
-              All local IndexedDB training records will be preserved safely.
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={applySwUpdateSafely}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-blue-700 shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Update Now
-          </button>
-        </div>
-      )}
-
-      {/* Quick Tools Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <button
-          type="button"
-          onClick={() => setIsWeeklyReportModalOpen(true)}
-          className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 text-left space-y-1 transition-colors"
-        >
-          <FileText className="w-5 h-5 text-violet-500" />
-          <div className="text-sm font-bold">{tr(lang, 'weeklyReport')}</div>
-          <div className="text-[11px] text-slate-500">
-            Copy formatted text, Markdown, JSON, CSV
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setIsBodyRecoveryModalOpen(true)}
-          className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 text-left space-y-1 transition-colors"
-        >
-          <HeartPulse className="w-5 h-5 text-rose-500" />
-          <div className="text-sm font-bold">{tr(lang, 'recoveryCheckIn')}</div>
-          <div className="text-[11px] text-slate-500">
-            Weight, InBody, sleep, soreness & pain
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setIsExerciseLibraryModalOpen(true)}
-          className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 text-left space-y-1 transition-colors"
-        >
-          <BookOpen className="w-5 h-5 text-blue-500" />
-          <div className="text-sm font-bold">{tr(lang, 'exerciseLibrary')}</div>
-          <div className="text-[11px] text-slate-500">
-            50+ movements, cues & custom exercises
-          </div>
-        </button>
-      </div>
-
-      {/* ==================== 1. PERSONAL PROFILE ==================== */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <User className="w-4 h-4 text-blue-500" />
-            <h2 className="text-base font-bold">{tr(lang, 'personalProfile')}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setProfileDraft(profile);
-              setEditingProfile(!editingProfile);
-            }}
-            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
-          >
-            {editingProfile ? 'Cancel' : 'Edit Profile'}
-          </button>
-        </div>
-
-        {!editingProfile ? (
-          <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">Height / Baseline BW</div>
-                <div className="font-bold tabular-nums mt-0.5">
-                  {profile.heightCm} cm · {profile.baselineWeightKg} kg
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">Gradual Weight Goal</div>
-                <div className="font-bold tabular-nums mt-0.5">
-                  {profile.longTermGoalWeightKg} kg (Long-term)
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">InBody Baseline ({profile.initialMeasurementDate})</div>
-                <div className="font-bold tabular-nums mt-0.5">
-                  Score {profile.inBodyScore}/100 · BF {profile.bodyFatPercentage}%
-                </div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">SMM / Fat / BMI / VFL</div>
-                <div className="font-bold tabular-nums mt-0.5">
-                  {profile.skeletalMuscleMassKg}kg / {profile.bodyFatMassKg}kg / {profile.bmi} / V{profile.visceralFatLevel}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 space-y-1 text-slate-600 dark:text-slate-300">
-              <div>
-                <strong>Gym:</strong> {profile.gymName} · <strong>Level:</strong>{' '}
-                {profile.trainingLevel}
-              </div>
-              <div>
-                <strong>Goals:</strong> {profile.primaryGoal} (Primary) ·{' '}
-                {profile.secondaryGoal} (Secondary)
-              </div>
-              <div>
-                <strong>Routine & Nutrition:</strong> ~
-                {profile.dailyStepsBaseline.toLocaleString()} steps/day ·{' '}
-                {profile.proteinMinGrams}–{profile.proteinMaxGrams} g protein (
-                {profile.nutritionRoutine}) · Est. BMR {profile.estimatedBmrKcal} kcal ·{' '}
-                {profile.runningDistanceKm} km run
-              </div>
-              <div className="text-[11px] text-slate-400 pt-1">
-                Note: InBody composition figures are historical reference estimates, not medical diagnoses. The {profile.longTermGoalWeightKg} kg body weight goal is gradual with no aggressive bulking or cutting prescribed.
-              </div>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="block font-semibold mb-1">Gym Name</label>
-                <input
-                  type="text"
-                  value={profileDraft.gymName}
-                  onChange={(e) =>
-                    setProfileDraft({ ...profileDraft, gymName: e.target.value })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Training Level</label>
-                <input
-                  type="text"
-                  value={profileDraft.trainingLevel}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      trainingLevel: e.target.value,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Height (cm)</label>
-                <input
-                  type="number"
-                  value={profileDraft.heightCm}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      heightCm: Number(e.target.value) || 178,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Baseline Weight (kg)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={profileDraft.baselineWeightKg}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      baselineWeightKg: Number(e.target.value) || 70.4,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">
-                  Gradual Long-Term Goal (kg)
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={profileDraft.longTermGoalWeightKg}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      longTermGoalWeightKg: Number(e.target.value) || 78,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Daily Steps Baseline</label>
-                <input
-                  type="number"
-                  step={500}
-                  value={profileDraft.dailyStepsBaseline}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      dailyStepsBaseline: Number(e.target.value) || 10000,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Protein Min (g)</label>
-                <input
-                  type="number"
-                  value={profileDraft.proteinMinGrams}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      proteinMinGrams: Number(e.target.value) || 80,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Protein Max (g)</label>
-                <input
-                  type="number"
-                  value={profileDraft.proteinMaxGrams}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      proteinMaxGrams: Number(e.target.value) || 120,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Running Distance (km)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={profileDraft.runningDistanceKm}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      runningDistanceKm: Number(e.target.value) || 5,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block font-semibold mb-1">Primary Goal</label>
-                <input
-                  type="text"
-                  value={profileDraft.primaryGoal}
-                  onChange={(e) =>
-                    setProfileDraft({ ...profileDraft, primaryGoal: e.target.value })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Nutrition Routine</label>
-                <input
-                  type="text"
-                  value={profileDraft.nutritionRoutine}
-                  onChange={(e) =>
-                    setProfileDraft({
-                      ...profileDraft,
-                      nutritionRoutine: e.target.value,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white"
-            >
-              Save Profile Changes
-            </button>
-          </form>
-        )}
-      </section>
-
-      {/* ==================== 2. SETTINGS & WEIGHT CONVENTIONS ==================== */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-        <h2 className="text-base font-bold">{tr(lang, 'settings')}</h2>
-
-        {/* Appearance & Language */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div>
-            <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-              Appearance
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'light', label: 'Light', icon: Sun },
-                  { id: 'dark', label: 'Dark', icon: Moon },
-                  { id: 'system', label: 'System', icon: Laptop },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => updateSettings({ theme: item.id })}
-                    className={`py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                      settings.theme === item.id
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-              Language / ภาษา
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => updateSettings({ language: 'en' })}
-                className={`py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 ${
-                  settings.language === 'en'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => updateSettings({ language: 'th' })}
-                className={`py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 ${
-                  settings.language === 'th'
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                ภาษาไทย
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Barbell Weight Convention & Increments */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="font-bold text-slate-900 dark:text-slate-100">
-                Barbell & Weight Recording Convention
-              </div>
-              <div className="text-slate-500">
-                Barbell inputs always record combined plates on both sides (excluding bar).
-              </div>
-            </div>
-            <span
-              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                settings.barbellWeightVerified
-                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-              }`}
-            >
-              {settings.barbellWeightVerified
-                ? 'Barbell Weight Verified'
-                : '20 kg Unverified Assumption'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div>
-              <label className="block font-semibold mb-1">Barbell Weight (kg)</label>
-              <input
+        <Card className="space-y-4 p-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t('more.barWeight')}>
+              <Input
                 type="number"
                 min={5}
                 max={35}
@@ -566,12 +283,10 @@ export function MoreScreen() {
                     barbellWeightKg: Math.max(0, Number(e.target.value) || 20),
                   })
                 }
-                className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 font-bold tabular-nums"
               />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Barbell Step (kg)</label>
-              <input
+            </Field>
+            <Field label={t('more.barIncrement')}>
+              <Input
                 type="number"
                 min={0.5}
                 step="0.5"
@@ -584,12 +299,10 @@ export function MoreScreen() {
                     ),
                   })
                 }
-                className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 font-bold tabular-nums"
               />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Dumbbell Step (kg)</label>
-              <input
+            </Field>
+            <Field label={t('more.dbIncrement')}>
+              <Input
                 type="number"
                 min={0.5}
                 step="0.5"
@@ -602,12 +315,10 @@ export function MoreScreen() {
                     ),
                   })
                 }
-                className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 font-bold tabular-nums"
               />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Machine Step (kg)</label>
-              <input
+            </Field>
+            <Field label={t('more.machineIncrement')}>
+              <Input
                 type="number"
                 min={0.5}
                 step="0.5"
@@ -620,24 +331,19 @@ export function MoreScreen() {
                     ),
                   })
                 }
-                className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 font-bold tabular-nums"
               />
-            </div>
+            </Field>
           </div>
 
-          <div>
-            <label className="block font-semibold mb-1">
-              Available Single-Side Plate Sizes (kg, comma-separated)
-            </label>
+          <Field label={t('more.availablePlates')}>
             <div className="flex gap-2">
-              <input
+              <Input
                 type="text"
                 value={platesInput}
                 onChange={(e) => setPlatesInput(e.target.value)}
-                className="flex-1 px-2.5 py-2 rounded-lg bg-white dark:bg-slate-900 tabular-nums"
               />
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 onClick={() => {
                   const parsed = platesInput
                     .split(',')
@@ -646,85 +352,98 @@ export function MoreScreen() {
                     .sort((a, b) => b - a);
                   if (parsed.length > 0) {
                     updateSettings({ availablePlatesKg: parsed });
-                    showNotice('Available plate inventory updated.');
+                    toast(t('common.saved'));
                   }
                 }}
-                className="px-3 py-2 rounded-lg font-bold bg-blue-600 text-white"
               >
-                Save Plates
-              </button>
+                {t('common.save')}
+              </Button>
             </div>
-          </div>
+          </Field>
 
-          <div className="flex flex-wrap gap-4 pt-1">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.barbellWeightVerified}
-                onChange={(e) =>
-                  updateSettings({ barbellWeightVerified: e.target.checked })
-                }
-                className="rounded"
-              />
-              <span>Mark barbell weight ({settings.barbellWeightKg} kg) as verified</span>
-            </label>
+          <ListGroup>
+            <ListRow
+              title={t('more.barVerified')}
+              trailing={
+                <input
+                  type="checkbox"
+                  checked={settings.barbellWeightVerified}
+                  onChange={(e) =>
+                    updateSettings({ barbellWeightVerified: e.target.checked })
+                  }
+                  className="h-5 w-5"
+                />
+              }
+            />
+            <ListRow
+              title={t('more.showTotalLoad')}
+              trailing={
+                <input
+                  type="checkbox"
+                  checked={settings.showTotalBarbellLoadSecondary}
+                  onChange={(e) =>
+                    updateSettings({
+                      showTotalBarbellLoadSecondary: e.target.checked,
+                    })
+                  }
+                  className="h-5 w-5"
+                />
+              }
+            />
+          </ListGroup>
+        </Card>
+      </div>
+    );
+  }
 
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.showTotalBarbellLoadSecondary}
-                onChange={(e) =>
-                  updateSettings({
-                    showTotalBarbellLoadSecondary: e.target.checked,
-                  })
-                }
-                className="rounded"
-              />
-              <span>Show secondary total barbell load alongside plate weight</span>
-            </label>
-          </div>
-        </div>
-
-        {/* Rest Timer & Progression Settings */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-            <div className="font-bold">Rest Timer Preferences</div>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Auto-start rest timer after set</span>
+  // ==================== SUB-SCREEN: PROGRESSION & REST ====================
+  if (subRoute === 'progression') {
+    return (
+      <div className="space-y-4">
+        <SubHeader title={t('more.progression')} />
+        <ListGroup>
+          <ListRow
+            title={t('more.autoRest')}
+            trailing={
               <input
                 type="checkbox"
                 checked={settings.autoStartRestTimer}
                 onChange={(e) =>
                   updateSettings({ autoStartRestTimer: e.target.checked })
                 }
+                className="h-5 w-5"
               />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Play completion chime</span>
+            }
+          />
+          <ListRow
+            title={t('more.restSound')}
+            trailing={
               <input
                 type="checkbox"
                 checked={settings.restTimerSound}
                 onChange={(e) =>
                   updateSettings({ restTimerSound: e.target.checked })
                 }
+                className="h-5 w-5"
               />
-            </label>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-            <div className="font-bold">Progression & Recovery Engine</div>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Conservative reserve (RIR ≥ 2 for main lifts)</span>
+            }
+          />
+          <ListRow
+            title={t('more.conservativeRir')}
+            trailing={
               <input
                 type="checkbox"
                 checked={settings.conservativeProgression}
                 onChange={(e) =>
                   updateSettings({ conservativeProgression: e.target.checked })
                 }
+                className="h-5 w-5"
               />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Hold weight increases when recovery is poor</span>
+            }
+          />
+          <ListRow
+            title={t('more.useRecovery')}
+            trailing={
               <input
                 type="checkbox"
                 checked={settings.useRecoveryInRecommendations}
@@ -733,140 +452,53 @@ export function MoreScreen() {
                     useRecoveryInRecommendations: e.target.checked,
                   })
                 }
+                className="h-5 w-5"
               />
-            </label>
-            <div className="flex items-center justify-between">
-              <span>Clean sessions required to increase:</span>
-              <select
+            }
+          />
+          <ListRow
+            title={t('more.sessionsRequired')}
+            trailing={
+              <Select
                 value={settings.sessionsRequiredForProgression}
                 onChange={(e) =>
                   updateSettings({
                     sessionsRequiredForProgression: Number(e.target.value) || 1,
                   })
                 }
-                className="px-2 py-1 rounded bg-white dark:bg-slate-900 font-bold"
+                className="w-28"
               >
-                <option value={1}>1 Session</option>
-                <option value={2}>2 Consecutive Sessions</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </section>
+                <option value={1}>1</option>
+                <option value={2}>2</option>
+              </Select>
+            }
+          />
+        </ListGroup>
+      </div>
+    );
+  }
 
-      {/* ==================== 3. OFFLINE-FIRST & PWA INSTALLATION ==================== */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Smartphone className="w-4 h-4 text-emerald-500" />
-            <h2 className="text-base font-bold">Offline Status & App Installation</h2>
-          </div>
+  // ==================== SUB-SCREEN: BACKUP & DATA ====================
+  if (subRoute === 'data') {
+    return (
+      <div className="space-y-4">
+        <SubHeader title={t('more.backupRestore')} />
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${
-                isOnline
-                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-              }`}
-            >
-              {isOnline ? (
-                <>
-                  <Wifi className="w-3 h-3" /> Online
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3 h-3" /> Offline Mode Active
-                </>
-              )}
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-500/12 text-blue-600 dark:text-blue-400">
-              <CheckCircle2 className="w-3 h-3" />
-              {offlineReady ? 'Assets Cached Offline' : 'Local IndexedDB Active'}
-            </span>
-          </div>
-        </div>
+        <Notice tone="neutral">
+          {t('more.aboutNote')}
+          {storagePersisted !== null &&
+            ` (${storagePersisted ? 'Persistent storage active' : 'Standard browser storage'})`}
+        </Notice>
 
-        {installPromptEvent && !isStandaloneInstalled && (
-          <button
-            type="button"
-            onClick={triggerInstallPrompt}
-            className="w-full py-3 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-2"
-          >
-            <Download className="w-4 h-4" />
-            Install MyStrength App Now
-          </button>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 space-y-1">
-            <div className="font-bold flex items-center gap-1.5">
-              <Smartphone className="w-3.5 h-3.5 text-emerald-500" />
-              Android (Chrome)
-            </div>
-            <p className="text-slate-500 dark:text-slate-400">
-              Tap the Install prompt or Chrome&apos;s <strong>⋮ Menu → Add to Home screen / Install app</strong> for full-screen offline gym launch.
-            </p>
-          </div>
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 space-y-1">
-            <div className="font-bold flex items-center gap-1.5">
-              <Tablet className="w-3.5 h-3.5 text-blue-500" />
-              iPad & iPhone (Safari)
-            </div>
-            <p className="text-slate-500 dark:text-slate-400">
-              Open in Safari, tap the <strong>Share</strong> icon in the toolbar, and choose <strong>Add to Home Screen</strong>.
-            </p>
-          </div>
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 space-y-1">
-            <div className="font-bold flex items-center gap-1.5">
-              <Laptop className="w-3.5 h-3.5 text-violet-500" />
-              Desktop (Chrome / Edge)
-            </div>
-            <p className="text-slate-500 dark:text-slate-400">
-              Click the <strong>Install MyStrength</strong> icon on the right side of the browser address bar.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* ==================== 4. BACKUP & RESTORE ==================== */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Database className="w-4 h-4 text-amber-500" />
-            <h2 className="text-base font-bold">{tr(lang, 'backupRestore')}</h2>
-          </div>
-          {storagePersisted !== null && (
-            <span className="text-[11px] font-semibold text-slate-500">
-              Persistent Storage: {storagePersisted ? 'Granted' : 'Standard Browser Quota'}
-            </span>
-          )}
-        </div>
-
-        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-          All data is stored 100% locally on this device (zero cloud tracking or accounts). Clearing browser/site storage removes local data, and separate devices (e.g. Android phone and iPad) do not synchronize automatically—export a JSON backup periodically to keep a portable copy.
-        </p>
-
-        {(daysSinceBackup === null ||
-          daysSinceBackup >= settings.backupReminderDays) && (
-          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300 flex items-center justify-between gap-2">
-            <span>
-              {settings.lastBackupAt
-                ? `Last local backup was ${daysSinceBackup} days ago.`
-                : 'Tip: Export your first JSON backup file after logging workouts.'}
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
+        <Card className="space-y-3 p-4">
+          <Button
+            variant="primary"
+            block
+            icon={<Download className="h-4 w-4" aria-hidden />}
             onClick={handleExportBackup}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white"
           >
-            <Download className="w-4 h-4" />
-            Export Full JSON Backup
-          </button>
+            {t('more.exportBackup')}
+          </Button>
 
           <input
             ref={fileInputRef}
@@ -875,204 +507,341 @@ export function MoreScreen() {
             onChange={handleBackupFileSelected}
             className="hidden"
           />
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            block
+            icon={<Upload className="h-4 w-4" aria-hidden />}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700"
           >
-            <Upload className="w-4 h-4" />
-            Import JSON Backup
-          </button>
-        </div>
+            {t('more.importBackup')}
+          </Button>
 
-        {/* Backup Validation & Safe Merge vs Replace Preview */}
-        {backupValidation && (
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-3 text-xs">
-            {!backupValidation.valid ? (
-              <div className="text-rose-600 dark:text-rose-400 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4" />
-                  Invalid Backup File
-                </div>
-                <ul className="list-disc list-inside">
-                  {backupValidation.errors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              backupValidation.summary &&
-              backupValidation.payload && (
-                <>
-                  <div className="font-bold text-slate-900 dark:text-slate-100">
-                    Validated MyStrength Backup ({backupValidation.summary.exportedAt.slice(0, 10)})
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      Workouts: <strong>{backupValidation.summary.workoutsCount}</strong>
+          {backupValidation && (
+            <Card inset className="space-y-3 p-3.5 text-xs">
+              {!backupValidation.valid ? (
+                <Notice tone="danger">{backupValidation.errors.join(' ')}</Notice>
+              ) : (
+                backupValidation.summary &&
+                backupValidation.payload && (
+                  <>
+                    <div className="font-semibold">
+                      {backupValidation.summary.exportedAt.slice(0, 10)} ·{' '}
+                      {t('unit.workouts', {
+                        n: backupValidation.summary.workoutsCount,
+                      })}
                     </div>
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      New to Import:{' '}
-                      <strong className="text-emerald-600">
-                        {backupValidation.summary.newWorkoutsToImport}
-                      </strong>
+                    <div className="flex flex-col gap-2">
+                      <Button
+                        size="sm"
+                        variant="success"
+                        onClick={() =>
+                          handleExecuteRestore(backupValidation.payload!, 'merge')
+                        }
+                      >
+                        {t('more.mergeBackup')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          handleExecuteRestore(backupValidation.payload!, 'replace')
+                        }
+                      >
+                        {t('more.replaceBackup')}
+                      </Button>
                     </div>
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      Duplicates:{' '}
-                      <strong>{backupValidation.summary.duplicateWorkoutsInDb}</strong>
-                    </div>
-                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900">
-                      Routines: <strong>{backupValidation.summary.routinesCount}</strong>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleExecuteRestore(backupValidation.payload!, 'merge')
-                      }
-                      className="px-3.5 py-2 rounded-xl font-bold bg-emerald-600 text-white hover:bg-emerald-500"
-                    >
-                      Safe Merge (Skip Duplicates)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleExecuteRestore(backupValidation.payload!, 'replace')
-                      }
-                      className="px-3.5 py-2 rounded-xl font-bold bg-rose-600 text-white hover:bg-rose-500"
-                    >
-                      Replace All Local Data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBackupValidation(null)}
-                      className="px-3 py-2 rounded-xl font-semibold bg-slate-200 dark:bg-slate-700"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </>
-              )
-            )}
+                  </>
+                )
+              )}
+            </Card>
+          )}
+        </Card>
+
+        <ListGroup>
+          <ListRow
+            icon={<RotateCcw className="h-4 w-4" />}
+            title={t('more.resetPlan')}
+            onClick={() => setConfirmResetPlan(true)}
+          />
+          <ListRow
+            icon={<Trash2 className="h-4 w-4" />}
+            tone="danger"
+            title={t('more.deleteAll')}
+            onClick={() => {
+              setDeleteConfirmWord('');
+              setShowDeleteAll(true);
+            }}
+          />
+        </ListGroup>
+
+        <ConfirmDialog
+          open={confirmResetPlan}
+          title={t('more.resetPlan')}
+          body={t('more.resetPlanBody')}
+          confirmLabel={t('common.reset')}
+          tone="primary"
+          onCancel={() => setConfirmResetPlan(false)}
+          onConfirm={async () => {
+            await resetProgramToInitialTemplate();
+            setConfirmResetPlan(false);
+            toast(t('common.saved'));
+          }}
+        />
+
+        <ConfirmDialog
+          open={showDeleteAll}
+          title={t('more.deleteAll')}
+          body={t('more.deleteAllBody')}
+          confirmLabel={t('common.delete')}
+          onCancel={() => setShowDeleteAll(false)}
+          onConfirm={async () => {
+            if (deleteConfirmWord !== 'DELETE') {
+              toast(t('more.typeDelete'), 'error');
+              return;
+            }
+            await resetAllPersonalDataAndReseed();
+            setShowDeleteAll(false);
+            toast(t('common.saved'));
+          }}
+        >
+          <div className="pt-3">
+            <Input
+              type="text"
+              value={deleteConfirmWord}
+              onChange={(e) => setDeleteConfirmWord(e.target.value)}
+              placeholder={t('more.typeDelete')}
+            />
           </div>
+        </ConfirmDialog>
+      </div>
+    );
+  }
+
+  // ==================== SUB-SCREEN: INSTALL APP ====================
+  if (subRoute === 'install') {
+    return (
+      <div className="space-y-4">
+        <SubHeader title={t('more.installApp')} />
+
+        {installPromptEvent && !isStandaloneInstalled && (
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            icon={<Download className="h-4 w-4" aria-hidden />}
+            onClick={triggerInstallPrompt}
+          >
+            {t('more.installNow')}
+          </Button>
         )}
-      </section>
 
-      {/* ==================== 5. PROGRAM RESET & DATA MANAGEMENT ==================== */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-slate-500" />
-          <h2 className="text-base font-bold">Program Reset & Data Controls</h2>
-        </div>
+        <ListGroup>
+          <ListRow
+            icon={<Smartphone className="h-4 w-4" />}
+            title="Android (Chrome)"
+            subtitle="Open Chrome menu (⋮) → Add to Home screen / Install app."
+          />
+          <ListRow
+            icon={<Tablet className="h-4 w-4" />}
+            title="iPad & iPhone (Safari)"
+            subtitle="Tap Share in Safari → Add to Home Screen."
+          />
+          <ListRow
+            icon={<Laptop className="h-4 w-4" />}
+            title="Desktop (Chrome / Edge)"
+            subtitle="Click the Install icon in the address bar."
+          />
+        </ListGroup>
+      </div>
+    );
+  }
 
-        {/* Reset Program Only (Preserves Workout History!) */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div>
-            <div className="font-bold text-slate-900 dark:text-slate-100">
-              Reset Program to Initial Trainer Template
-            </div>
-            <div className="text-slate-500">
-              Restores PPL + Powerlifting Big 3 + 5 km Run schedule. Never deletes workout history or measurements.
-            </div>
-          </div>
-          {!confirmProgramReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmProgramReset(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 shrink-0"
+  // ==================== MAIN MORE SCREEN ====================
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={t('more.title')}
+        action={
+          <StatusBadge
+            tone={isOnline ? 'success' : 'warn'}
+            icon={
+              isOnline ? (
+                <Wifi className="h-3 w-3" aria-hidden />
+              ) : (
+                <WifiOff className="h-3 w-3" aria-hidden />
+              )
+            }
+          >
+            {isOnline
+              ? offlineReady
+                ? t('offline.ready')
+                : t('common.online')
+              : t('common.offline')}
+          </StatusBadge>
+        }
+      />
+
+      {swUpdateAvailable && !activeWorkout && (
+        <Notice
+          tone="brand"
+          title={t('toast.updateReady')}
+          action={
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />}
+              onClick={applySwUpdateSafely}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset Program
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await resetProgramToInitialTemplate();
-                  setConfirmProgramReset(false);
-                  showNotice('Program reset to initial trainer template (history preserved).');
-                }}
-                className="px-3 py-2 rounded-xl font-bold bg-amber-600 text-white"
-              >
-                Confirm Program Reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmProgramReset(false)}
-                className="px-3 py-2 rounded-xl font-semibold bg-slate-200 dark:bg-slate-700"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-        </div>
+              {t('toast.updateReady')}
+            </Button>
+          }
+        />
+      )}
 
-        {/* Separate Explicit Delete All Personal Data */}
-        <div className="p-3.5 rounded-xl border border-rose-500/25 bg-rose-500/5 space-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="font-bold text-rose-700 dark:text-rose-300">
-                Delete All Personal Data
-              </div>
-              <div className="text-slate-500">
-                Wipes all local workout history, measurements, and customizations and re-initializes fresh baseline.
-              </div>
-            </div>
-            {!showDeleteAllBox && (
-              <button
-                type="button"
-                onClick={() => setShowDeleteAllBox(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold bg-rose-600/15 text-rose-600 dark:text-rose-400 hover:bg-rose-600/25 shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete All Data...
-              </button>
-            )}
+      {/* Training Tools */}
+      <Section title={t('more.trainingTools')}>
+        <ListGroup>
+          <ListRow
+            icon={<FileText className="h-4 w-4" />}
+            title={t('more.weeklyReport')}
+            subtitle={t('more.weeklyReportSub')}
+            onClick={() => setIsWeeklyReportModalOpen(true)}
+          />
+          <ListRow
+            icon={<BookOpen className="h-4 w-4" />}
+            title={t('more.exerciseLibrary')}
+            subtitle={t('more.exerciseLibrarySub', {
+              n: exercises.filter((e) => !e.isArchived).length,
+            })}
+            onClick={() => setIsExerciseLibraryModalOpen(true)}
+          />
+          <ListRow
+            icon={<HeartPulse className="h-4 w-4" />}
+            title={t('more.checkIn')}
+            subtitle={t('more.checkInSub')}
+            onClick={() => setIsBodyRecoveryModalOpen(true)}
+          />
+        </ListGroup>
+      </Section>
+
+      {/* Profile */}
+      <Section title={t('more.profile')}>
+        <ListGroup>
+          <ListRow
+            icon={<User className="h-4 w-4" />}
+            title={t('more.personalInfo')}
+            subtitle={`${profile.heightCm} ${t('unit.cm')} · ${profile.baselineWeightKg} ${t('unit.kg')}`}
+            onClick={() => {
+              setProfileDraft(profile);
+              navigate('more/profile');
+            }}
+          />
+          <ListRow
+            icon={<Target className="h-4 w-4" />}
+            title={t('more.goals')}
+            subtitle={profile.primaryGoal}
+            onClick={() => {
+              setProfileDraft(profile);
+              navigate('more/profile');
+            }}
+          />
+          <ListRow
+            icon={<Dumbbell className="h-4 w-4" />}
+            title={t('more.gymAndEquipment')}
+            subtitle={`${profile.gymName} · ${t('more.barWeight')}: ${settings.barbellWeightKg} ${t('unit.kg')}`}
+            onClick={() => navigate('more/equipment')}
+          />
+        </ListGroup>
+      </Section>
+
+      {/* Preferences */}
+      <Section title={t('more.preferences')}>
+        <Card className="space-y-3 p-4">
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-ink-2">
+              {t('more.appearance')}
+            </span>
+            <Segmented
+              label={t('more.appearance')}
+              value={settings.theme}
+              onChange={(theme) => updateSettings({ theme })}
+              options={[
+                { value: 'light', label: t('more.themeLight') },
+                { value: 'dark', label: t('more.themeDark') },
+                { value: 'system', label: t('more.themeSystem') },
+              ]}
+            />
           </div>
 
-          {showDeleteAllBox && (
-            <div className="pt-2 border-t border-rose-500/20 flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={deleteConfirmWord}
-                onChange={(e) => setDeleteConfirmWord(e.target.value)}
-                placeholder='Type "DELETE" to confirm'
-                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-rose-500/40 font-mono"
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-ink-2">
+                <Globe className="h-3.5 w-3.5" aria-hidden />
+                {t('more.language')}
+              </span>
+              <Segmented
+                label={t('more.language')}
+                value={settings.language}
+                onChange={(language) => updateSettings({ language })}
+                options={[
+                  { value: 'en', label: 'English' },
+                  { value: 'th', label: 'ไทย' },
+                ]}
               />
-              <button
-                type="button"
-                disabled={deleteConfirmWord !== 'DELETE'}
-                onClick={async () => {
-                  await resetAllPersonalDataAndReseed();
-                  setDeleteConfirmWord('');
-                  setShowDeleteAllBox(false);
-                  showNotice('All personal logs cleared and fresh template restored.');
-                }}
-                className="px-3 py-1.5 rounded-lg font-bold bg-rose-600 text-white disabled:opacity-40"
-              >
-                Erase Everything
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteConfirmWord('');
-                  setShowDeleteAllBox(false);
-                }}
-                className="px-3 py-1.5 rounded-lg font-semibold bg-slate-200 dark:bg-slate-700"
-              >
-                Cancel
-              </button>
             </div>
-          )}
-        </div>
 
-        <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1">
-          <span>MyStrength v1.0.0 · Local-First IndexedDB Schema v2</span>
-          <span>THB 0 · Zero External Servers</span>
-        </div>
-      </section>
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-ink-2">
+                {t('more.weightUnits')}
+              </span>
+              <Segmented
+                label={t('more.weightUnits')}
+                value={settings.weightUnit}
+                onChange={(weightUnit) => updateSettings({ weightUnit })}
+                options={[
+                  { value: 'kg', label: 'kg' },
+                  { value: 'lb', label: 'lb' },
+                ]}
+              />
+            </div>
+          </div>
+        </Card>
+
+        <ListGroup>
+          <ListRow
+            icon={<Sliders className="h-4 w-4" />}
+            title={t('more.progression')}
+            onClick={() => navigate('more/progression')}
+          />
+        </ListGroup>
+      </Section>
+
+      {/* Data */}
+      <Section title={t('more.data')}>
+        <ListGroup>
+          <ListRow
+            icon={<Database className="h-4 w-4" />}
+            title={t('more.backupRestore')}
+            onClick={() => navigate('more/data')}
+          />
+          <ListRow
+            icon={<Download className="h-4 w-4" />}
+            title={t('more.installApp')}
+            onClick={() => navigate('more/install')}
+          />
+        </ListGroup>
+      </Section>
+
+      {/* About */}
+      <Section title={t('more.about')}>
+        <ListGroup>
+          <ListRow
+            icon={<Info className="h-4 w-4" />}
+            title="MyStrength v1.0"
+            subtitle={t('more.aboutNote')}
+          />
+        </ListGroup>
+      </Section>
     </div>
   );
 }

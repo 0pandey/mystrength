@@ -3,13 +3,12 @@ import {
   Award,
   BookOpen,
   Footprints,
-  Info,
+  HeartPulse,
   Plus,
   Scale,
   ShieldCheck,
   Trash2,
   TrendingUp,
-  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -26,13 +25,13 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../db/database';
+import { localName, useT } from '../../i18n';
 import { POWERLIFTING_TECHNIQUE_GUIDES } from '../../data/exerciseLibrary';
 import {
   calculateEpleyEstimated1RmKg,
   calculateTotalBarbellLoadKg,
   calculateWorkoutWorkingVolumeKg,
   computeExerciseBestMetrics,
-  getShortConventionBadge,
   isTechnicallyValidSetForPr,
 } from '../../services/weightCalculations';
 import { makeId } from '../../services/workoutWorkflow';
@@ -43,9 +42,37 @@ import {
   getWeekStartMonday,
   toLocalIsoDate,
 } from '../../utils/dates';
+import {
+  Button,
+  Card,
+  Chip,
+  ChipRow,
+  EmptyState,
+  Field,
+  InfoTip,
+  Input,
+  ListGroup,
+  ListRow,
+  Notice,
+  PageHeader,
+  Section,
+  Segmented,
+  Select,
+  Sheet,
+  Stat,
+  StatusBadge,
+} from '../ui';
 
 type ProgressSubTab = 'powerlifting' | 'strength' | 'body' | 'running';
 type DateRangeKey = '30d' | '90d' | '180d' | 'all';
+
+const TOOLTIP_STYLE = {
+  backgroundColor: 'var(--surface)',
+  borderColor: 'var(--line)',
+  borderRadius: '12px',
+  color: 'var(--ink)',
+  fontSize: '12px',
+};
 
 export function ProgressScreen() {
   const {
@@ -56,11 +83,13 @@ export function ProgressScreen() {
     trainingWorkouts,
     baselineAssessment,
     bodyMeasurements,
+    recoveryLogs,
     latestBodyWeightKg,
     competitionRecords,
     setIsBodyRecoveryModalOpen,
   } = useApp();
 
+  const { t, lang } = useT();
   const [subTab, setSubTab] = useState<ProgressSubTab>('powerlifting');
   const [dateRange, setDateRange] = useState<DateRangeKey>('all');
   const [showTotalBarLoad, setShowTotalBarLoad] = useState<boolean>(
@@ -98,7 +127,7 @@ export function ProgressScreen() {
     [filteredWorkouts]
   );
 
-  // ==================== 1. POWERLIFTING BIG 3 ANALYTICS ====================
+  // 1. Powerlifting Big 3 Analytics
   const big3Summary = useMemo(() => {
     const squat = computeExerciseBestMetrics(
       'barbell-squat',
@@ -121,11 +150,10 @@ export function ProgressScreen() {
       workouts,
       settings.barbellWeightKg
     );
-    // Best overall valid Bench across standard + paused
     const bench =
       (pausedBench.bestEstimated1RmKg ?? 0) > (stdBench.bestEstimated1RmKg ?? 0)
-        ? { ...pausedBench, exerciseName: 'Bench Press (incl. Paused)' }
-        : { ...stdBench, exerciseName: 'Barbell Bench Press' };
+        ? { ...pausedBench, exerciseName: 'Bench Press' }
+        : { ...stdBench, exerciseName: 'Bench Press' };
 
     const deadlift = computeExerciseBestMetrics(
       'barbell-deadlift',
@@ -135,12 +163,12 @@ export function ProgressScreen() {
       settings.barbellWeightKg
     );
 
-    const hasAllThreeE1rm =
+    const hasAllThree =
       squat.bestEstimated1RmKg !== null &&
       bench.bestEstimated1RmKg !== null &&
       deadlift.bestEstimated1RmKg !== null;
 
-    const estimatedTotalKg = hasAllThreeE1rm
+    const estimatedTotalKg = hasAllThree
       ? Math.round(
           ((squat.bestEstimated1RmKg ?? 0) +
             (bench.bestEstimated1RmKg ?? 0) +
@@ -157,14 +185,12 @@ export function ProgressScreen() {
     return {
       squat,
       bench,
-      pausedBench,
       deadlift,
       estimatedTotalKg,
       relativeStrengthRatio,
     };
   }, [workouts, settings.barbellWeightKg, latestBodyWeightKg]);
 
-  // Big 3 e1RM Time-Series Trend
   const big3TrendData = useMemo(() => {
     const byDate = new Map<
       string,
@@ -205,7 +231,7 @@ export function ProgressScreen() {
         if (bestDayE1rm !== null) {
           const entry = byDate.get(w.date) ?? {
             date: w.date,
-            label: formatShortMonthDay(w.date),
+            label: formatShortMonthDay(w.date, lang),
           };
           entry[liftKey] = Math.max(entry[liftKey] ?? 0, bestDayE1rm);
           byDate.set(w.date, entry);
@@ -214,14 +240,11 @@ export function ProgressScreen() {
     }
 
     return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
-  }, [filteredWorkouts, settings.barbellWeightKg]);
+  }, [filteredWorkouts, settings.barbellWeightKg, lang]);
 
-  // ==================== 2. EXERCISE STRENGTH & VOLUME ANALYTICS ====================
+  // 2. Exercise Strength & Volume
   const selectedExerciseDef = useMemo(
-    () =>
-      exercises.find((e) => e.id === selectedExerciseId) ??
-      exercises[0] ??
-      null,
+    () => exercises.find((e) => e.id === selectedExerciseId) ?? exercises[0] ?? null,
     [exercises, selectedExerciseId]
   );
 
@@ -231,7 +254,6 @@ export function ProgressScreen() {
       date: string;
       label: string;
       topWeightKg: number;
-      totalLoadKg?: number;
       estimated1RmKg?: number;
     }[] = [];
 
@@ -243,10 +265,9 @@ export function ProgressScreen() {
 
       let bestWeight: number | null = null;
       let bestE1rm: number | null = null;
-      let barSnap = settings.barbellWeightKg;
 
       for (const ex of matched) {
-        barSnap = ex.barbellWeightKgSnapshot ?? settings.barbellWeightKg;
+        const barSnap = ex.barbellWeightKgSnapshot ?? settings.barbellWeightKg;
         for (const s of ex.sets) {
           if (!isTechnicallyValidSetForPr(s)) continue;
           if (bestWeight === null || s.weightKg > bestWeight) {
@@ -268,18 +289,20 @@ export function ProgressScreen() {
       if (bestWeight !== null) {
         points.push({
           date: w.date,
-          label: formatShortMonthDay(w.date),
+          label: formatShortMonthDay(w.date, lang),
           topWeightKg: bestWeight,
-          totalLoadKg:
-            selectedExerciseDef.weightConvention === 'barbell'
-              ? calculateTotalBarbellLoadKg(bestWeight, barSnap)
-              : undefined,
           estimated1RmKg: bestE1rm ?? undefined,
         });
       }
     }
     return points;
-  }, [selectedExerciseDef, filteredWorkouts, settings.barbellWeightKg, latestBodyWeightKg]);
+  }, [
+    selectedExerciseDef,
+    filteredWorkouts,
+    settings.barbellWeightKg,
+    latestBodyWeightKg,
+    lang,
+  ]);
 
   const weeklyVolumeAndFrequency = useMemo(() => {
     const byWeek = new Map<
@@ -291,7 +314,7 @@ export function ProgressScreen() {
       const wk = getWeekStartMonday(w.date);
       const curr = byWeek.get(wk) ?? {
         weekStart: wk,
-        label: formatShortMonthDay(wk),
+        label: formatShortMonthDay(wk, lang),
         volumeKg: 0,
         sessions: 0,
       };
@@ -304,7 +327,7 @@ export function ProgressScreen() {
     return Array.from(byWeek.values()).sort((a, b) =>
       a.weekStart.localeCompare(b.weekStart)
     );
-  }, [filteredTrainingWorkouts, latestBodyWeightKg]);
+  }, [filteredTrainingWorkouts, latestBodyWeightKg, lang]);
 
   const allExercisePrs = useMemo(() => {
     const results: ReturnType<typeof computeExerciseBestMetrics>[] = [];
@@ -312,7 +335,7 @@ export function ProgressScreen() {
       if (ex.weightConvention === 'cardio') continue;
       const m = computeExerciseBestMetrics(
         ex.id,
-        ex.name,
+        localName(ex, lang),
         ex.weightConvention,
         workouts,
         settings.barbellWeightKg
@@ -322,16 +345,15 @@ export function ProgressScreen() {
       }
     }
     return results;
-  }, [exercises, workouts, settings.barbellWeightKg]);
+  }, [exercises, workouts, settings.barbellWeightKg, lang]);
 
-  // ==================== 3. BODY & INBODY TRENDS ====================
+  // 3. Body & Recovery
   const bodySeries = useMemo(() => {
     const asc = [...bodyMeasurements]
       .filter((m) => m.date >= minDateIso)
       .sort((a, b) => a.date.localeCompare(b.date));
 
     return asc.map((m, idx) => {
-      // Rolling up-to-7-entry / 7-day average
       const windowItems = asc
         .slice(Math.max(0, idx - 6), idx + 1)
         .filter((x) => typeof x.weightKg === 'number');
@@ -346,23 +368,22 @@ export function ProgressScreen() {
 
       return {
         date: m.date,
-        label: formatShortMonthDay(m.date),
+        label: formatShortMonthDay(m.date, lang),
         weightKg: m.weightKg,
         rollingAvgKg: avgWeight,
         bodyFatPercentage: m.bodyFatPercentage,
         skeletalMuscleMassKg: m.skeletalMuscleMassKg,
-        inBodyScore: m.inBodyScore,
       };
     });
-  }, [bodyMeasurements, minDateIso]);
+  }, [bodyMeasurements, minDateIso, lang]);
 
-  // ==================== 4. RUNNING TRENDS ====================
+  // 4. Running
   const runningSeries = useMemo(() => {
     return filteredTrainingWorkouts
       .filter((w) => w.running && w.running.completed && w.running.actualDistanceKm > 0)
       .map((w) => ({
         date: w.date,
-        label: formatShortMonthDay(w.date),
+        label: formatShortMonthDay(w.date, lang),
         distanceKm: w.running!.actualDistanceKm,
         durationMin: w.running!.durationSeconds
           ? Math.round((w.running!.durationSeconds / 60) * 10) / 10
@@ -370,11 +391,8 @@ export function ProgressScreen() {
         paceMinPerKm: w.running!.averagePaceSecPerKm
           ? Math.round((w.running!.averagePaceSecPerKm / 60) * 100) / 100
           : undefined,
-        paceFormatted: formatPaceMinPerKm(w.running!.averagePaceSecPerKm),
-        heartRateBpm: w.running!.averageHeartRateBpm,
-        effort: w.running!.perceivedEffort,
       }));
-  }, [filteredTrainingWorkouts]);
+  }, [filteredTrainingWorkouts, lang]);
 
   const handleAddCompetitionRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -385,7 +403,7 @@ export function ProgressScreen() {
     await db.competitionRecords.put({
       id: makeId('comp'),
       date: compForm.date,
-      federationOrMeet: compForm.federationOrMeet.trim() || 'Sanctioned Meet',
+      federationOrMeet: compForm.federationOrMeet.trim() || 'Meet',
       lift: compForm.lift,
       totalBarbellWeightKg: total,
       bodyWeightKg: bw,
@@ -399,113 +417,109 @@ export function ProgressScreen() {
     POWERLIFTING_TECHNIQUE_GUIDES[0];
 
   return (
-    <div className="space-y-4">
-      {/* Header & Date Range Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
-            Progress & Analytics
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            100% real local records · Respects equipment weight conventions
-          </p>
-        </div>
+    <div className="space-y-5">
+      <PageHeader title={t('progress.title')} />
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          {(
-            [
-              { key: '30d', label: '30D' },
-              { key: '90d', label: '90D' },
-              { key: '180d', label: '6M' },
-              { key: 'all', label: 'All' },
-            ] as const
-          ).map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              onClick={() => setDateRange(r.key)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
-                dateRange === r.key
-                  ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Sub-navigation Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
+      {/* Date Range Filter */}
+      <ChipRow>
         {(
           [
-            { id: 'powerlifting', label: 'Powerlifting Big 3' },
-            { id: 'strength', label: 'Exercises & Volume' },
-            { id: 'body', label: 'Body & InBody' },
-            { id: 'running', label: 'Running 5 km' },
+            { key: '30d', label: t('progress.range30d') },
+            { key: '90d', label: t('progress.range90d') },
+            { key: '180d', label: t('progress.range180d') },
+            { key: 'all', label: t('progress.rangeAll') },
+          ] as const
+        ).map((r) => (
+          <Chip
+            key={r.key}
+            selected={dateRange === r.key}
+            onClick={() => setDateRange(r.key)}
+          >
+            {r.label}
+          </Chip>
+        ))}
+      </ChipRow>
+
+      {/* Section Switcher */}
+      <ChipRow>
+        {(
+          [
+            { id: 'powerlifting', label: t('progress.tabStrength') },
+            { id: 'strength', label: t('progress.tabVolume') },
+            { id: 'body', label: t('progress.tabBody') },
+            { id: 'running', label: t('progress.tabRunning') },
           ] as const
         ).map((tab) => (
-          <button
+          <Chip
             key={tab.id}
-            type="button"
+            selected={subTab === tab.id}
             onClick={() => setSubTab(tab.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-              subTab === tab.id
-                ? 'bg-blue-600 text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-            }`}
           >
             {tab.label}
-          </button>
+          </Chip>
         ))}
-      </div>
+      </ChipRow>
 
-      {/* ==================== TAB 1: POWERLIFTING HUB ==================== */}
+      {/* ==================== 1. STRENGTH / POWERLIFTING ==================== */}
       {subTab === 'powerlifting' && (
         <div className="space-y-4">
-          {/* Estimated Powerlifting Total & Display Mode Toggle */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <Card className="space-y-4 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  <Award className="w-4 h-4" />
-                  Estimated Powerlifting Total (Epley)
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-warn">
+                  <Award className="h-4 w-4" aria-hidden />
+                  {t('progress.estimatedTotal')}
                 </div>
-                <div className="flex items-baseline gap-3 mt-1">
-                  <span className="text-3xl font-extrabold tabular-nums">
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <span className="text-3xl font-bold tabular-nums nowrap-unit">
                     {big3Summary.estimatedTotalKg !== null
-                      ? `${big3Summary.estimatedTotalKg} kg`
+                      ? `${big3Summary.estimatedTotalKg} ${t('unit.kg')}`
                       : '—'}
                   </span>
                   {big3Summary.relativeStrengthRatio !== null && (
-                    <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-blue-500/12 text-blue-600 dark:text-blue-400 tabular-nums">
-                      {big3Summary.relativeStrengthRatio}× Body Weight ({latestBodyWeightKg} kg)
-                    </span>
+                    <StatusBadge tone="brand">
+                      {t('progress.bwRatio', { n: big3Summary.relativeStrengthRatio })}
+                    </StatusBadge>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Calculated using total barbell load ({settings.barbellWeightKg} kg bar
-                  {settings.barbellWeightVerified ? '' : ' assumed'} + plates) across technically valid sets (≤10 reps, never poor form). Estimated values are training indicators, not official competition results.
-                </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowTotalBarLoad(!showTotalBarLoad)}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
-              >
-                {showTotalBarLoad ? 'Showing Plates + Total Load' : 'Plates-Only Display'}
-              </button>
+              <div className="w-full sm:w-auto">
+                <Segmented
+                  label={t('progress.weightDisplay')}
+                  value={showTotalBarLoad ? 'total' : 'plates'}
+                  onChange={(v) => setShowTotalBarLoad(v === 'total')}
+                  options={[
+                    { value: 'plates', label: t('progress.platesOnly') },
+                    { value: 'total', label: t('progress.totalLoad') },
+                  ]}
+                />
+              </div>
             </div>
 
-            {/* Big 3 Lift Breakdown Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <InfoTip label={t('progress.how1rm')}>
+              {t('progress.how1rmBody', { bar: settings.barbellWeightKg })}
+            </InfoTip>
+
+            {/* Squat, Bench Press, Deadlift Cards */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {(
                 [
-                  { key: 'squat', title: 'Squat', data: big3Summary.squat },
-                  { key: 'bench', title: 'Bench Press', data: big3Summary.bench },
-                  { key: 'deadlift', title: 'Deadlift', data: big3Summary.deadlift },
+                  {
+                    key: 'squat',
+                    title: lang === 'th' ? 'สควอท' : 'Squat',
+                    data: big3Summary.squat,
+                  },
+                  {
+                    key: 'bench',
+                    title: lang === 'th' ? 'เบนช์เพรส' : 'Bench Press',
+                    data: big3Summary.bench,
+                  },
+                  {
+                    key: 'deadlift',
+                    title: lang === 'th' ? 'เดดลิฟท์' : 'Deadlift',
+                    data: big3Summary.deadlift,
+                  },
                 ] as const
               ).map(({ key, title, data }) => {
                 const e1rmPlates =
@@ -517,185 +531,98 @@ export function ProgressScreen() {
                         ) / 10
                       )
                     : null;
-
                 const officialComp = competitionRecords.find((c) => c.lift === key);
 
                 return (
-                  <div
-                    key={key}
-                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                        {title}
-                      </span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                        Plates excl. bar
+                  <Card key={key} inset className="space-y-2.5 p-3.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold">{title}</span>
+                      <span className="text-[11px] text-ink-3">
+                        {showTotalBarLoad
+                          ? t('progress.totalLoad')
+                          : t('progress.platesOnly')}
                       </span>
                     </div>
 
-                    {/* 1. Training Personal Record */}
-                    <div className="space-y-0.5">
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Training Personal Record
-                      </div>
+                    <div>
+                      <div className="text-ink-2">{t('progress.personalBest')}</div>
                       {data.bestTrainingWeightKg !== null ? (
-                        <div className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                          {data.bestTrainingWeightKg} kg plates × {data.bestTrainingRepsAtWeight}
-                          {showTotalBarLoad && (
-                            <span className="block text-[11px] font-normal text-slate-500">
-                              ({data.bestTrainingTotalLoadKg} kg total w/ bar)
-                            </span>
-                          )}
+                        <div className="mt-0.5 text-sm font-bold text-success tabular-nums nowrap-unit">
+                          {showTotalBarLoad
+                            ? `${data.bestTrainingTotalLoadKg} ${t('unit.kg')}`
+                            : `${data.bestTrainingWeightKg} ${t('unit.kg')}`}{' '}
+                          × {data.bestTrainingRepsAtWeight}
                         </div>
                       ) : (
-                        <div className="text-xs text-slate-400">
-                          No program workout PR yet
-                        </div>
+                        <div className="mt-0.5 text-ink-3">{t('home.noPrYet')}</div>
                       )}
                     </div>
 
-                    {/* 2. Estimated 1RM */}
-                    <div className="space-y-0.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Estimated 1RM (Epley)
-                      </div>
+                    <div className="border-t border-line pt-2">
+                      <div className="text-ink-2">{t('progress.estimated1rm')}</div>
                       {data.bestEstimated1RmKg !== null ? (
-                        <div className="text-sm font-bold tabular-nums">
-                          {e1rmPlates} kg plates
-                          {showTotalBarLoad && (
-                            <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                              {' '}
-                              ({data.bestEstimated1RmKg} kg total)
-                            </span>
-                          )}
-                          {data.bestEstimated1RmSourceSet?.isAssessment && (
-                            <span className="block text-[10px] font-normal text-slate-500">
-                              From Nov 19 good-form baseline ({data.bestEstimated1RmSourceSet.enteredWeightKg}kg×{data.bestEstimated1RmSourceSet.reps})
-                            </span>
-                          )}
+                        <div className="mt-0.5 text-sm font-bold tabular-nums nowrap-unit">
+                          {showTotalBarLoad
+                            ? `${data.bestEstimated1RmKg} ${t('unit.kg')}`
+                            : `${e1rmPlates} ${t('unit.kg')}`}
                         </div>
                       ) : (
-                        <div className="text-xs text-slate-400">—</div>
+                        <div className="mt-0.5 text-ink-3">—</div>
                       )}
                     </div>
 
-                    {/* 3. Actual Tested 1RM */}
-                    <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
-                      <span className="text-slate-500">Actual Tested 1RM:</span>
-                      <span className="font-semibold tabular-nums">
+                    <div className="flex items-center justify-between border-t border-line pt-2">
+                      <span className="text-ink-2">{t('progress.tested1rm')}</span>
+                      <span className="font-semibold tabular-nums nowrap-unit">
                         {data.actualTested1RmPlatesKg !== null
-                          ? `${data.actualTested1RmPlatesKg} kg plates`
-                          : 'Not tested'}
+                          ? `${
+                              showTotalBarLoad
+                                ? data.actualTested1RmTotalKg
+                                : data.actualTested1RmPlatesKg
+                            } ${t('unit.kg')}`
+                          : t('progress.notTested')}
                       </span>
                     </div>
 
-                    {/* 4. Official Competition Record */}
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Official Meet PR:</span>
-                      <span className="font-semibold tabular-nums">
+                    <div className="flex items-center justify-between">
+                      <span className="text-ink-2">{t('progress.officialMeet')}</span>
+                      <span className="font-semibold tabular-nums nowrap-unit">
                         {officialComp
-                          ? `${officialComp.totalBarbellWeightKg} kg total`
-                          : 'None'}
+                          ? `${officialComp.totalBarbellWeightKg} ${t('unit.kg')}`
+                          : t('common.none')}
                       </span>
                     </div>
-                  </div>
+                  </Card>
                 );
               })}
             </div>
-          </div>
-
-          {/* Historical Baseline Assessment Transparency Card (Nov 19, 2026) */}
-          {baselineAssessment && (
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Info className="w-4 h-4 text-blue-500" />
-                  <h3 className="text-sm font-bold">
-                    Nov 19, 2026 Initial Strength Assessment (Historical Baseline)
-                  </h3>
-                </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
-                  Plates Only
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Preserved separately from completed program workouts. Poor-form lifts are strictly excluded from Personal Records and weight increases:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                {baselineAssessment.exercises.map((ex) => (
-                  <div
-                    key={ex.id}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 space-y-1"
-                  >
-                    <div className="font-bold">{ex.exerciseNameSnapshot}</div>
-                    {ex.sets.map((s) => (
-                      <div
-                        key={s.id}
-                        className="flex items-center justify-between gap-2 tabular-nums"
-                      >
-                        <span>
-                          {s.weightKg} kg × {s.reps}
-                        </span>
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                            s.formQuality === 'good'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : s.formQuality === 'acceptable'
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {s.formQuality === 'poor'
-                            ? 'Form deteriorated (Excluded)'
-                            : s.formQuality === 'acceptable'
-                              ? 'Near breakdown'
-                              : 'Good form'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          </Card>
 
           {/* Big 3 Estimated 1RM Trend Chart */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div>
-              <h3 className="text-sm font-bold">
-                Squat, Bench & Deadlift Estimated 1RM Trend (Total Barbell Load, kg)
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tracks technically valid working sets over time
-              </p>
-            </div>
-
+          <Card className="space-y-3 p-4">
+            <h3 className="text-sm font-semibold">{t('progress.big3Trend')}</h3>
             {big3TrendData.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-500">
-                Complete a Squat, Bench Press, or Deadlift session to populate your trend line.
-              </div>
+              <EmptyState
+                icon={<TrendingUp className="h-5 w-5" />}
+                title={t('progress.emptyTitle')}
+                body={t('progress.emptyBody')}
+              />
             ) : (
               <div className="h-60 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={big3TrendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#1e293b',
-                        borderRadius: '12px',
-                        color: '#f8fafc',
-                        fontSize: '12px',
-                      }}
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: 'var(--ink-2)' }}
+                      domain={['auto', 'auto']}
                     />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
                     <Line
                       type="monotone"
                       dataKey="squatE1rm"
-                      name="Squat e1RM (kg)"
+                      name="Squat (kg)"
                       stroke="#3b82f6"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
@@ -704,7 +631,7 @@ export function ProgressScreen() {
                     <Line
                       type="monotone"
                       dataKey="benchE1rm"
-                      name="Bench e1RM (kg)"
+                      name="Bench (kg)"
                       stroke="#f59e0b"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
@@ -713,8 +640,8 @@ export function ProgressScreen() {
                     <Line
                       type="monotone"
                       dataKey="deadliftE1rm"
-                      name="Deadlift e1RM (kg)"
-                      stroke="#10b981"
+                      name="Deadlift (kg)"
+                      stroke="#16a34a"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
                       connectNulls
@@ -723,170 +650,171 @@ export function ProgressScreen() {
                 </ResponsiveContainer>
               </div>
             )}
-          </div>
+          </Card>
 
-          {/* Official Competition Records Log */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold">Official Competition Records</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Kept strictly separate from gym training PRs and Epley estimates
-                </p>
-              </div>
-              <button
-                type="button"
+          {/* Official Meet Records */}
+          <Card className="space-y-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">{t('progress.officialMeet')}</h3>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Plus className="h-3.5 w-3.5" aria-hidden />}
                 onClick={() => setCompModalOpen(true)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700"
               >
-                <Plus className="w-3.5 h-3.5" />
-                Log Meet Result
-              </button>
+                {t('progress.logMeet')}
+              </Button>
             </div>
-
             {competitionRecords.length === 0 ? (
-              <div className="text-xs text-slate-500 py-2">
-                No official powerlifting competition lifts recorded yet.
-              </div>
+              <p className="text-xs text-ink-3">{t('common.none')}</p>
             ) : (
-              <div className="space-y-1.5">
+              <ListGroup>
                 {competitionRecords.map((cr) => (
-                  <div
+                  <ListRow
                     key={cr.id}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between text-xs"
-                  >
-                    <div>
-                      <span className="font-bold uppercase">{cr.lift}</span> ·{' '}
-                      <span className="font-extrabold tabular-nums">
-                        {cr.totalBarbellWeightKg} kg total
-                      </span>{' '}
-                      @ {cr.bodyWeightKg} kg BW · {cr.federationOrMeet} ({cr.date})
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => db.competitionRecords.delete(cr.id)}
-                      className="p-1 text-rose-500 hover:bg-rose-500/10 rounded"
-                      aria-label="Delete competition record"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                    title={`${cr.lift.toUpperCase()} · ${cr.totalBarbellWeightKg} ${t('unit.kg')}`}
+                    subtitle={`${cr.federationOrMeet} · ${cr.date}`}
+                    trailing={
+                      <button
+                        type="button"
+                        aria-label={t('common.delete')}
+                        onClick={() => db.competitionRecords.delete(cr.id)}
+                        className="p-2 text-danger"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    }
+                  />
                 ))}
-              </div>
+              </ListGroup>
             )}
-          </div>
+          </Card>
 
-          {/* Beginner Powerlifting Technique Guidance (Squat, Bench Press, Deadlift) */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+          {/* Nov 19 Baseline (Expandable, keeps view clean) */}
+          {baselineAssessment && (
+            <Card className="p-4">
+              <InfoTip label={t('progress.baselineNov19')}>
+                <div className="space-y-2.5 pt-1 text-xs">
+                  <p>{t('progress.baselineNote')}</p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {baselineAssessment.exercises.map((ex) => (
+                      <div key={ex.id} className="rounded-lg bg-surface p-2.5">
+                        <div className="font-semibold">{ex.exerciseNameSnapshot}</div>
+                        {ex.sets.map((s) => (
+                          <div
+                            key={s.id}
+                            className="mt-1 flex items-center justify-between gap-2 tabular-nums"
+                          >
+                            <span className="nowrap-unit">
+                              {s.weightKg} {t('unit.kg')} × {s.reps}
+                            </span>
+                            <StatusBadge
+                              tone={
+                                s.formQuality === 'good'
+                                  ? 'success'
+                                  : s.formQuality === 'poor'
+                                    ? 'danger'
+                                    : 'warn'
+                              }
+                            >
+                              {t(`workout.form.${s.formQuality ?? 'acceptable'}`)}
+                            </StatusBadge>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </InfoTip>
+            </Card>
+          )}
+
+          {/* Technique Guide (Expandable) */}
+          <Card className="space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-blue-500" />
-                <h3 className="text-base font-bold">
-                  Beginner Powerlifting Technique & Safety Guide
-                </h3>
+                <BookOpen className="h-4 w-4 text-brand-ink" aria-hidden />
+                <h3 className="text-sm font-semibold">{t('progress.techniqueGuide')}</h3>
               </div>
-              <div className="flex gap-1.5">
+              <ChipRow>
                 {(['squat', 'bench', 'deadlift'] as const).map((lift) => (
-                  <button
+                  <Chip
                     key={lift}
-                    type="button"
+                    selected={activeGuideLift === lift}
                     onClick={() => setActiveGuideLift(lift)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-colors ${
-                      activeGuideLift === lift
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
                   >
-                    {lift}
-                  </button>
+                    {lift.charAt(0).toUpperCase() + lift.slice(1)}
+                  </Chip>
                 ))}
-              </div>
+              </ChipRow>
             </div>
 
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-200">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <span>{activeTechniqueGuide.safetyRule}</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {activeTechniqueGuide.topics.map((topic) => (
-                <div
-                  key={topic.title}
-                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-1"
-                >
-                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    {topic.title}
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {topic.detail}
-                  </p>
+            <InfoTip label={activeTechniqueGuide.title}>
+              <div className="space-y-2.5 pt-1 text-xs">
+                <Notice tone="success">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    {activeTechniqueGuide.safetyRule}
+                  </span>
+                </Notice>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {activeTechniqueGuide.topics.map((topic) => (
+                    <div key={topic.title} className="rounded-lg bg-surface p-2.5">
+                      <div className="font-semibold text-ink">{topic.title}</div>
+                      <p className="mt-0.5 text-ink-2">{topic.detail}</p>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
+            </InfoTip>
+          </Card>
         </div>
       )}
 
-      {/* ==================== TAB 2: EXERCISES & VOLUME ==================== */}
+      {/* ==================== 2. VOLUME & EXERCISES ==================== */}
       {subTab === 'strength' && (
         <div className="space-y-4">
-          {/* Exercise Selector & Progression Chart */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold">Strength Progression by Exercise</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {selectedExerciseDef
-                    ? `Weight convention: ${getShortConventionBadge(
-                        selectedExerciseDef.weightConvention
-                      )}`
-                    : ''}
-                </p>
-              </div>
-              <select
-                aria-label="Filter strength chart by exercise"
+          <Card className="space-y-3 p-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <h3 className="text-sm font-semibold">{t('progress.exerciseProgress')}</h3>
+              <Select
+                aria-label={t('progress.exerciseProgress')}
                 value={selectedExerciseId}
                 onChange={(e) => setSelectedExerciseId(e.target.value)}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 max-w-full sm:max-w-xs"
+                className="sm:max-w-xs"
               >
                 {exercises
                   .filter((e) => e.weightConvention !== 'cardio' && !e.isArchived)
                   .map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.name}
+                      {localName(e, lang)}
                     </option>
                   ))}
-              </select>
+              </Select>
             </div>
 
             {exerciseProgressionSeries.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-500">
-                No valid completed working sets recorded yet for{' '}
-                <strong>{selectedExerciseDef?.name}</strong> in this date range.
-              </div>
+              <EmptyState
+                icon={<TrendingUp className="h-5 w-5" />}
+                title={t('progress.emptyTitle')}
+                body={t('progress.emptyBody')}
+              />
             ) : (
               <div className="h-60 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={exerciseProgressionSeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#1e293b',
-                        borderRadius: '12px',
-                        color: '#f8fafc',
-                        fontSize: '12px',
-                      }}
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: 'var(--ink-2)' }}
+                      domain={['auto', 'auto']}
                     />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
                     <Line
                       type="monotone"
                       dataKey="topWeightKg"
-                      name={`Top Working Weight (${getShortConventionBadge(
-                        selectedExerciseDef?.weightConvention ?? 'barbell'
-                      )}, kg)`}
+                      name={`${t('progress.personalBest')} (${t('unit.kg')})`}
                       stroke="#3b82f6"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
@@ -894,8 +822,8 @@ export function ProgressScreen() {
                     <Line
                       type="monotone"
                       dataKey="estimated1RmKg"
-                      name="Estimated 1RM (kg)"
-                      stroke="#10b981"
+                      name={`${t('progress.estimated1rm')} (${t('unit.kg')})`}
+                      stroke="#16a34a"
                       strokeWidth={2}
                       strokeDasharray="4 4"
                       dot={{ r: 3 }}
@@ -905,41 +833,24 @@ export function ProgressScreen() {
                 </ResponsiveContainer>
               </div>
             )}
-          </div>
+          </Card>
 
-          {/* Weekly Training Volume & Frequency Charts */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div>
-                <h3 className="text-sm font-bold">Weekly Training Volume (kg)</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  True mechanical load: Barbell = (plates + bar)×reps; Dumbbell = (per-hand×2)×reps
-                </p>
-              </div>
-
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-semibold">{t('progress.weeklyVolume')}</h3>
               {weeklyVolumeAndFrequency.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-500">
-                  Complete your first program workout to track weekly training volume.
-                </div>
+                <EmptyState title={t('progress.emptyTitle')} body={t('progress.emptyBody')} />
               ) : (
                 <div className="h-52 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={weeklyVolumeAndFrequency}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#1e293b',
-                          borderRadius: '12px',
-                          color: '#f8fafc',
-                          fontSize: '12px',
-                        }}
-                      />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                      <YAxis tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
                       <Bar
                         dataKey="volumeKg"
-                        name="Working Volume (kg)"
+                        name={`${t('summary.volume')} (${t('unit.kg')})`}
                         fill="#3b82f6"
                         radius={[6, 6, 0, 0]}
                       />
@@ -947,167 +858,125 @@ export function ProgressScreen() {
                   </ResponsiveContainer>
                 </div>
               )}
-            </div>
+            </Card>
 
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div>
-                <h3 className="text-sm font-bold">Weekly Training Frequency</h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Completed & partial workouts per week ({trainingWorkouts.filter((w) => w.status !== 'skipped').length} total)
-                </p>
-              </div>
-
+            <Card className="space-y-3 p-4">
+              <h3 className="text-sm font-semibold">{t('progress.weeklyWorkouts')}</h3>
               {weeklyVolumeAndFrequency.length === 0 ? (
-                <div className="py-10 text-center text-xs text-slate-500">
-                  No completed program sessions yet.
-                </div>
+                <EmptyState title={t('progress.emptyTitle')} body={t('progress.emptyBody')} />
               ) : (
                 <div className="h-52 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={weeklyVolumeAndFrequency}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#1e293b',
-                          borderRadius: '12px',
-                          color: '#f8fafc',
-                          fontSize: '12px',
-                        }}
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fontSize: 11, fill: 'var(--ink-2)' }}
                       />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
                       <Bar
                         dataKey="sessions"
-                        name="Workouts Completed"
-                        fill="#10b981"
+                        name={t('progress.weeklyWorkouts')}
+                        fill="#16a34a"
                         radius={[6, 6, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               )}
-            </div>
+            </Card>
           </div>
 
-          {/* All Personal Records Table */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-emerald-500" />
-              <h3 className="text-sm font-bold">Valid Exercise Records</h3>
-            </div>
-
+          <Section title={t('progress.allPersonalBests')}>
             {allExercisePrs.length === 0 ? (
-              <div className="text-xs text-slate-500 py-4 text-center">
-                No valid working-set records logged yet.
-              </div>
+              <Card>
+                <EmptyState title={t('progress.emptyTitle')} body={t('progress.emptyBody')} />
+              </Card>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              <ListGroup>
                 {allExercisePrs.map((pr) => (
-                  <div
+                  <ListRow
                     key={pr.exerciseId}
-                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-slate-900 dark:text-slate-100">
-                        {pr.exerciseName}
+                    title={pr.exerciseName}
+                    subtitle={t(`conv.${pr.convention}.short`)}
+                    trailing={
+                      <div className="text-right tabular-nums">
+                        {pr.bestTrainingWeightKg !== null ? (
+                          <div className="font-bold text-success nowrap-unit">
+                            {pr.bestTrainingWeightKg} {t('unit.kg')} ×{' '}
+                            {pr.bestTrainingRepsAtWeight}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-ink-3">
+                            {t('home.nov19Baseline')}
+                          </div>
+                        )}
+                        {pr.bestEstimated1RmKg !== null && (
+                          <div className="text-xs text-ink-3 nowrap-unit">
+                            {t('progress.estimated1rm')}: {pr.bestEstimated1RmKg}{' '}
+                            {t('unit.kg')}
+                          </div>
+                        )}
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        {getShortConventionBadge(pr.convention)}
-                      </div>
-                    </div>
-                    <div className="text-right tabular-nums">
-                      {pr.bestTrainingWeightKg !== null ? (
-                        <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                          PR: {pr.bestTrainingWeightKg} kg × {pr.bestTrainingRepsAtWeight}
-                        </div>
-                      ) : (
-                        <div className="text-slate-500">Assessment baseline only</div>
-                      )}
-                      {pr.bestEstimated1RmKg !== null && (
-                        <div className="text-[11px] text-slate-400">
-                          e1RM: {pr.bestEstimated1RmKg} kg
-                          {pr.convention === 'barbell' ? ' total' : ''}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                    }
+                  />
                 ))}
-              </div>
+              </ListGroup>
             )}
-          </div>
+          </Section>
         </div>
       )}
 
-      {/* ==================== TAB 3: BODY & INBODY ==================== */}
+      {/* ==================== 3. BODY & RECOVERY ==================== */}
       {subTab === 'body' && (
         <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <Scale className="w-4 h-4 text-emerald-500" />
-                <h3 className="text-sm font-bold">Body Weight & InBody Composition</h3>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Latest: <strong>{latestBodyWeightKg} kg</strong> · Gradual long-term goal:{' '}
-                <strong>{profile.longTermGoalWeightKg} kg</strong> (no mandatory deadline or aggressive bulking)
-              </p>
-            </div>
-            <button
-              type="button"
+          <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <Stat
+              label={t('home.bodyWeight')}
+              value={latestBodyWeightKg}
+              unit={t('unit.kg')}
+              hint={t('home.goal', { n: profile.longTermGoalWeightKg })}
+            />
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Scale className="h-4 w-4" aria-hidden />}
               onClick={() => setIsBodyRecoveryModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-500"
             >
-              <Plus className="w-3.5 h-3.5" />
-              Log Weight / InBody
-            </button>
-          </div>
+              {t('home.checkInShort')}
+            </Button>
+          </Card>
 
-          {/* Body Weight Trend Chart */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <h4 className="text-sm font-bold">Body Weight & Rolling Average (kg)</h4>
+          <Card className="space-y-3 p-4">
+            <h3 className="text-sm font-semibold">{t('progress.bodyWeightTrend')}</h3>
             {bodySeries.filter((b) => typeof b.weightKg === 'number').length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500">
-                No body weight measurements in this date range.
-              </div>
+              <EmptyState title={t('progress.emptyTitle')} body={t('progress.emptyBody')} />
             ) : (
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={bodySeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
                     <YAxis
-                      tick={{ fontSize: 11 }}
+                      tick={{ fontSize: 11, fill: 'var(--ink-2)' }}
                       domain={[
-                        (dataMin: number) => Math.floor(Math.min(dataMin, 68)),
-                        (dataMax: number) =>
-                          Math.ceil(Math.max(dataMax, profile.longTermGoalWeightKg + 1)),
+                        (min: number) => Math.floor(Math.min(min, 68)),
+                        (max: number) =>
+                          Math.ceil(Math.max(max, profile.longTermGoalWeightKg + 1)),
                       ]}
                     />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#1e293b',
-                        borderRadius: '12px',
-                        color: '#f8fafc',
-                        fontSize: '12px',
-                      }}
-                    />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
                     <ReferenceLine
                       y={profile.longTermGoalWeightKg}
-                      stroke="#94a3b8"
+                      stroke="var(--ink-3)"
                       strokeDasharray="4 4"
-                      label={{
-                        value: `Gradual Goal ${profile.longTermGoalWeightKg}kg`,
-                        fontSize: 10,
-                        fill: '#94a3b8',
-                      }}
                     />
                     <Line
                       type="monotone"
                       dataKey="weightKg"
-                      name="Weight (kg)"
+                      name={`${t('home.bodyWeight')} (${t('unit.kg')})`}
                       stroke="#3b82f6"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
@@ -1116,8 +985,8 @@ export function ProgressScreen() {
                     <Line
                       type="monotone"
                       dataKey="rollingAvgKg"
-                      name="7-Entry Average (kg)"
-                      stroke="#10b981"
+                      name="7-day avg"
+                      stroke="#16a34a"
                       strokeWidth={2}
                       strokeDasharray="4 4"
                       dot={false}
@@ -1127,48 +996,34 @@ export function ProgressScreen() {
                 </ResponsiveContainer>
               </div>
             )}
-          </div>
+          </Card>
 
-          {/* Body Fat % & Skeletal Muscle Mass Chart */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-            <div>
-              <h4 className="text-sm font-bold">
-                Skeletal Muscle Mass (kg) & Body Fat Percentage (%)
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Bioelectrical impedance (InBody) values are historical trend estimates, not exact medical measurements.
-              </p>
-            </div>
+          <Card className="space-y-2 p-4">
+            <h3 className="text-sm font-semibold">{t('progress.bodyComp')}</h3>
+            <p className="text-xs text-ink-2">{t('progress.bodyCompNote')}</p>
             {bodySeries.filter(
               (b) =>
                 typeof b.bodyFatPercentage === 'number' ||
                 typeof b.skeletalMuscleMassKg === 'number'
             ).length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500">
-                No InBody body-composition entries in this date range.
-              </div>
+              <EmptyState title={t('progress.emptyTitle')} body={t('progress.emptyBody')} />
             ) : (
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={bodySeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#1e293b',
-                        borderRadius: '12px',
-                        color: '#f8fafc',
-                        fontSize: '12px',
-                      }}
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: 'var(--ink-2)' }}
+                      domain={['auto', 'auto']}
                     />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
                     <Line
                       type="monotone"
                       dataKey="skeletalMuscleMassKg"
-                      name="Skeletal Muscle (kg)"
-                      stroke="#10b981"
+                      name="Muscle (kg)"
+                      stroke="#16a34a"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
                       connectNulls
@@ -1176,7 +1031,7 @@ export function ProgressScreen() {
                     <Line
                       type="monotone"
                       dataKey="bodyFatPercentage"
-                      name="Body Fat (%)"
+                      name="Body fat (%)"
                       stroke="#f59e0b"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
@@ -1186,55 +1041,85 @@ export function ProgressScreen() {
                 </ResponsiveContainer>
               </div>
             )}
-          </div>
+          </Card>
+
+          {/* Recovery Check-ins Summary */}
+          <Card className="space-y-3 p-4">
+            <h3 className="text-sm font-semibold">{t('progress.recoverySummary')}</h3>
+            {recoveryLogs.length === 0 ? (
+              <EmptyState
+                icon={<HeartPulse className="h-5 w-5" />}
+                title={t('progress.recoveryEmptyTitle')}
+                body={t('progress.recoveryEmptyBody')}
+                action={
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setIsBodyRecoveryModalOpen(true)}
+                  >
+                    {t('home.checkInShort')}
+                  </Button>
+                }
+              />
+            ) : (
+              <ListGroup>
+                {recoveryLogs.slice(0, 7).map((r) => (
+                  <ListRow
+                    key={r.id}
+                    title={r.date}
+                    subtitle={[
+                      r.sleepHours !== undefined ? `${r.sleepHours}h` : null,
+                      r.energyLevel !== undefined
+                        ? `${t('checkin.energy')} ${r.energyLevel}/5`
+                        : null,
+                      r.muscleSoreness !== undefined
+                        ? `${t('checkin.soreness')} ${r.muscleSoreness}/5`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    trailing={
+                      r.painReports.length > 0 ? (
+                        <StatusBadge tone="danger">
+                          {r.painReports.map((p) => p.area).join(', ')}
+                        </StatusBadge>
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </ListGroup>
+            )}
+          </Card>
         </div>
       )}
 
-      {/* ==================== TAB 4: RUNNING 5 KM ==================== */}
+      {/* ==================== 4. RUNNING ==================== */}
       {subTab === 'running' && (
         <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-            <div className="flex items-center gap-2">
-              <Footprints className="w-4 h-4 text-cyan-500" />
-              <h3 className="text-sm font-bold">Running Conditioning (Target: Easy 5 km)</h3>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Sunday easy run supports cardiovascular recovery — no forced distance or speed increases.
-            </p>
-          </div>
-
           {runningSeries.length === 0 ? (
-            <div className="p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-2">
-              <Footprints className="w-7 h-7 text-slate-400 mx-auto" />
-              <div className="text-sm font-bold">No Running Sessions Logged Yet</div>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Log your Sunday Easy Run — 5 km session with optional duration and heart rate to view pace and duration charts here.
-              </p>
-            </div>
+            <Card>
+              <EmptyState
+                icon={<Footprints className="h-5 w-5" />}
+                title={t('progress.runningEmptyTitle')}
+                body={t('progress.runningEmptyBody')}
+              />
+            </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                <h4 className="text-sm font-bold">Running Duration (Minutes)</h4>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Card className="space-y-3 p-4">
+                <h3 className="text-sm font-semibold">{t('progress.runDuration')}</h3>
                 <div className="h-52 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={runningSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#1e293b',
-                          borderRadius: '12px',
-                          color: '#f8fafc',
-                          fontSize: '12px',
-                        }}
-                      />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                      <YAxis tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
                       <Line
                         type="monotone"
                         dataKey="durationMin"
-                        name="Duration (min)"
-                        stroke="#06b6d4"
+                        name={t('progress.runDuration')}
+                        stroke="#3b82f6"
                         strokeWidth={2.5}
                         dot={{ r: 4 }}
                         connectNulls
@@ -1242,30 +1127,25 @@ export function ProgressScreen() {
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
+              </Card>
 
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
-                <h4 className="text-sm font-bold">Average Pace (min/km)</h4>
+              <Card className="space-y-3 p-4">
+                <h3 className="text-sm font-semibold">{t('progress.runPace')}</h3>
                 <div className="h-52 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={runningSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
-                      <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          borderColor: '#1e293b',
-                          borderRadius: '12px',
-                          color: '#f8fafc',
-                          fontSize: '12px',
-                        }}
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--ink-2)' }} />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: 'var(--ink-2)' }}
+                        domain={['auto', 'auto']}
                       />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
                       <Line
                         type="monotone"
                         dataKey="paceMinPerKm"
-                        name="Pace (min/km)"
-                        stroke="#8b5cf6"
+                        name={t('progress.runPace')}
+                        stroke="#16a34a"
                         strokeWidth={2.5}
                         dot={{ r: 4 }}
                         connectNulls
@@ -1273,129 +1153,91 @@ export function ProgressScreen() {
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
+              </Card>
             </div>
           )}
         </div>
       )}
 
-      {/* Official Competition Record Modal */}
-      {compModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <form
-            onSubmit={handleAddCompetitionRecord}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3.5 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Log Official Competition Lift</h3>
-              <button
-                type="button"
-                onClick={() => setCompModalOpen(false)}
-                className="p-1 text-slate-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Lift</label>
-                <select
-                  value={compForm.lift}
-                  onChange={(e) =>
-                    setCompForm({
-                      ...compForm,
-                      lift: e.target.value as 'squat' | 'bench' | 'deadlift',
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                >
-                  <option value="squat">Squat</option>
-                  <option value="bench">Bench Press</option>
-                  <option value="deadlift">Deadlift</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Date</label>
-                <input
-                  type="date"
-                  value={compForm.date}
-                  onChange={(e) => setCompForm({ ...compForm, date: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1">
-                  Official Total Barbell Load (kg) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={20}
-                  step="0.5"
-                  value={compForm.totalBarbellWeightKg}
-                  onChange={(e) =>
-                    setCompForm({ ...compForm, totalBarbellWeightKg: e.target.value })
-                  }
-                  placeholder="e.g. 120"
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">
-                  Weigh-In Body Weight (kg)
-                </label>
-                <input
-                  type="number"
-                  min={30}
-                  step="0.1"
-                  value={compForm.bodyWeightKg}
-                  onChange={(e) =>
-                    setCompForm({ ...compForm, bodyWeightKg: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold mb-1">Meet / Federation</label>
-              <input
-                type="text"
-                value={compForm.federationOrMeet}
+      {/* Log Official Meet Result Sheet */}
+      <Sheet
+        open={compModalOpen}
+        onClose={() => setCompModalOpen(false)}
+        title={t('progress.logMeet')}
+        size="sm"
+      >
+        <form onSubmit={handleAddCompetitionRecord} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('progress.officialMeet')}>
+              <Select
+                value={compForm.lift}
                 onChange={(e) =>
-                  setCompForm({ ...compForm, federationOrMeet: e.target.value })
+                  setCompForm({
+                    ...compForm,
+                    lift: e.target.value as 'squat' | 'bench' | 'deadlift',
+                  })
                 }
-                placeholder="e.g. Thai Powerlifting Federation"
-                className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
+              >
+                <option value="squat">Squat</option>
+                <option value="bench">Bench Press</option>
+                <option value="deadlift">Deadlift</option>
+              </Select>
+            </Field>
+            <Field label={t('history.date')}>
+              <Input
+                type="date"
+                value={compForm.date}
+                onChange={(e) => setCompForm({ ...compForm, date: e.target.value })}
               />
-            </div>
+            </Field>
+          </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCompModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white"
-              >
-                Save Official Record
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={`${t('progress.meetTotal')} *`}>
+              <Input
+                type="number"
+                required
+                min={20}
+                step="0.5"
+                value={compForm.totalBarbellWeightKg}
+                onChange={(e) =>
+                  setCompForm({ ...compForm, totalBarbellWeightKg: e.target.value })
+                }
+              />
+            </Field>
+            <Field label={t('progress.meetBw')}>
+              <Input
+                type="number"
+                min={30}
+                step="0.1"
+                value={compForm.bodyWeightKg}
+                onChange={(e) =>
+                  setCompForm({ ...compForm, bodyWeightKg: e.target.value })
+                }
+              />
+            </Field>
+          </div>
+
+          <Field label={t('progress.meetName')}>
+            <Input
+              type="text"
+              value={compForm.federationOrMeet}
+              onChange={(e) =>
+                setCompForm({ ...compForm, federationOrMeet: e.target.value })
+              }
+            />
+          </Field>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setCompModalOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" variant="primary">
+              {t('common.save')}
+            </Button>
+          </div>
+        </form>
+      </Sheet>
     </div>
   );
 }

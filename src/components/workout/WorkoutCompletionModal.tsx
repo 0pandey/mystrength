@@ -1,24 +1,87 @@
-import React, { useState } from 'react';
-import { Award, Check, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
-import { motion } from 'framer-motion';
+import React, { useMemo, useState } from 'react';
+import { Award, Check, CheckCircle2, TrendingDown, TrendingUp } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { calculateWorkoutWorkingVolumeKg } from '../../services/weightCalculations';
+import { useT } from '../../i18n';
+import {
+  calculateWorkoutWorkingVolumeKg,
+  isTechnicallyValidSetForPr,
+} from '../../services/weightCalculations';
 import { formatDurationClock } from '../../utils/dates';
+import {
+  Button,
+  Card,
+  InfoTip,
+  Section,
+  Sheet,
+  Stat,
+  StatusBadge,
+} from '../ui';
 
 export function WorkoutCompletionModal() {
   const {
     completedSummaryModal,
     setCompletedSummaryModal,
     latestBodyWeightKg,
+    workouts,
     applyRecommendation,
     acceptAllSuitableRecommendations,
   } = useApp();
-
+  const { t } = useT();
   const [decidedIds, setDecidedIds] = useState<Record<string, string>>({});
 
-  if (!completedSummaryModal) return null;
+  const record = completedSummaryModal?.record ?? null;
+  const recommendations = completedSummaryModal?.recommendations ?? [];
 
-  const { record, recommendations } = completedSummaryModal;
+  // Genuine personal bests achieved in this session compared to prior valid workouts
+  const earnedPrs = useMemo(() => {
+    if (!record || record.status === 'skipped') return [];
+    const prior = workouts.filter(
+      (w) =>
+        w.id !== record.id &&
+        w.kind !== 'baseline_assessment' &&
+        w.status !== 'skipped'
+    );
+    const priorBest = new Map<string, number>();
+    for (const w of prior) {
+      for (const ex of w.exercises) {
+        if (ex.skipped) continue;
+        for (const s of ex.sets) {
+          if (!isTechnicallyValidSetForPr(s) || s.weightKg <= 0) continue;
+          const score = s.weightKg * (1 + s.reps / 30);
+          if (score > (priorBest.get(ex.exerciseId) ?? -1)) {
+            priorBest.set(ex.exerciseId, score);
+          }
+        }
+      }
+    }
+
+    const hits: { name: string; weightKg: number; reps: number }[] = [];
+    for (const ex of record.exercises) {
+      if (ex.skipped) continue;
+      let bestSetScore = -1;
+      let bestSet: { weightKg: number; reps: number } | null = null;
+      for (const s of ex.sets) {
+        if (!isTechnicallyValidSetForPr(s) || s.weightKg <= 0) continue;
+        const score = s.weightKg * (1 + s.reps / 30);
+        if (score > (priorBest.get(ex.exerciseId) ?? -1) && score > bestSetScore) {
+          bestSetScore = score;
+          bestSet = { weightKg: s.weightKg, reps: s.reps };
+        }
+      }
+      if (bestSet) {
+        hits.push({
+          name: ex.exerciseNameSnapshot,
+          weightKg: bestSet.weightKg,
+          reps: bestSet.reps,
+        });
+      }
+    }
+    return hits;
+  }, [record, workouts]);
+
+  if (!completedSummaryModal || !record) return null;
+
+  const isComplete = record.status === 'completed';
   const completedSets = record.exercises.reduce(
     (sum, ex) => sum + ex.sets.filter((s) => s.completed).length,
     0
@@ -31,188 +94,183 @@ export function WorkoutCompletionModal() {
       !decidedIds[r.exerciseId]
   );
 
+  const close = () => {
+    setDecidedIds({});
+    setCompletedSummaryModal(null);
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Workout Completed"
+    <Sheet
+      open={Boolean(completedSummaryModal)}
+      onClose={close}
+      title={isComplete ? t('summary.complete') : t('summary.saved')}
+      footer={
+        <Button variant="primary" size="lg" block onClick={close}>
+          {t('common.done')}
+        </Button>
+      }
     >
-      <motion.div
-        initial={{ scale: 0.94, opacity: 0, y: 20 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        className="w-full sm:max-w-lg max-h-[90dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-      >
-        {/* Celebration Top Banner */}
-        <div className="p-5 bg-emerald-600 text-white relative">
-          <button
-            type="button"
-            onClick={() => {
-              setDecidedIds({});
-              setCompletedSummaryModal(null);
-            }}
-            className="absolute top-4 right-4 p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white"
-            aria-label="Close summary"
-          >
-            <X className="w-4 h-4" />
-          </button>
-          <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-white/20 mb-3">
-            <Award className="w-6 h-6 text-white" />
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge
+              tone={isComplete ? 'success' : 'brand'}
+              icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}
+            >
+              {isComplete ? t('summary.complete') : t('summary.saved')}
+            </StatusBadge>
+            <span className="text-xs text-ink-2 tabular-nums">{record.date}</span>
           </div>
-          <h2 className="text-xl font-extrabold">
-            {record.status === 'completed' ? 'Workout Complete!' : 'Session Saved (Partial)'}
-          </h2>
-          <p className="text-sm text-emerald-100 mt-0.5">
-            {record.routineNameSnapshot} · {record.date}
-          </p>
-
-          <div className="grid grid-cols-3 gap-2 mt-4">
-            <div className="p-2.5 rounded-xl bg-white/15">
-              <div className="text-[11px] text-emerald-100">Duration</div>
-              <div className="text-base font-bold tabular-nums">
-                {formatDurationClock(record.durationSeconds)}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-xl bg-white/15">
-              <div className="text-[11px] text-emerald-100">
-                {record.workoutType === 'running' ? 'Distance' : 'Completed Sets'}
-              </div>
-              <div className="text-base font-bold tabular-nums">
-                {record.workoutType === 'running'
-                  ? `${record.running?.actualDistanceKm ?? 0} km`
-                  : completedSets}
-              </div>
-            </div>
-            <div className="p-2.5 rounded-xl bg-white/15">
-              <div className="text-[11px] text-emerald-100">True Volume</div>
-              <div className="text-base font-bold tabular-nums">
-                {volumeKg > 0 ? `${volumeKg.toLocaleString()} kg` : '—'}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Next-Session Intelligent Recommendations Review */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {recommendations.length > 0 && (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                  Next-Session Recommendations
-                </div>
-                {actionableRecs.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await acceptAllSuitableRecommendations(actionableRecs);
-                      const nextMap = { ...decidedIds };
-                      for (const r of actionableRecs) nextMap[r.exerciseId] = 'accepted';
-                      setDecidedIds(nextMap);
-                    }}
-                    className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                  >
-                    Accept All ({actionableRecs.length})
-                  </button>
-                )}
-              </div>
-
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Your program never changes silently. Review and accept any recommended weight updates for next week:
-              </p>
-
-              <div className="space-y-2.5">
-                {recommendations.map((rec) => {
-                  const status = decidedIds[rec.exerciseId];
-                  return (
-                    <div
-                      key={rec.exerciseId}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {rec.exerciseName}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold tabular-nums ${
-                            rec.action === 'increase'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : rec.action === 'decrease'
-                                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-                          }`}
-                        >
-                          {rec.action === 'increase' && <TrendingUp className="w-3 h-3" />}
-                          {rec.action === 'decrease' && <TrendingDown className="w-3 h-3" />}
-                          {rec.previousWeightKg ?? rec.currentTargetWeightKg} kg →{' '}
-                          {rec.suggestedWeightKg} kg
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        {rec.reason}
-                      </p>
-
-                      {status ? (
-                        <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                          <Check className="w-3.5 h-3.5" />
-                          {status === 'accepted'
-                            ? `Updated routine target to ${rec.suggestedWeightKg} kg`
-                            : 'Kept current routine weight'}
-                        </div>
-                      ) : (
-                        rec.suggestedWeightKg !== rec.currentTargetWeightKg && (
-                          <div className="flex items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await applyRecommendation(rec, 'accepted');
-                                setDecidedIds({
-                                  ...decidedIds,
-                                  [rec.exerciseId]: 'accepted',
-                                });
-                              }}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-500"
-                            >
-                              Accept {rec.suggestedWeightKg} kg
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await applyRecommendation(rec, 'rejected');
-                                setDecidedIds({
-                                  ...decidedIds,
-                                  [rec.exerciseId]: 'rejected',
-                                });
-                              }}
-                              className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200"
-                            >
-                              Keep {rec.currentTargetWeightKg} kg
-                            </button>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
+          <p className="text-base font-semibold">{record.routineNameSnapshot}</p>
+          {!isComplete && (
+            <p className="text-sm text-ink-2">{t('summary.partialNote')}</p>
           )}
         </div>
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => {
-              setDecidedIds({});
-              setCompletedSummaryModal(null);
-            }}
-            className="w-full py-3 rounded-xl text-sm font-bold bg-slate-900 dark:bg-blue-600 text-white hover:opacity-95"
+        <Card inset className="grid grid-cols-3 gap-3 p-3.5">
+          <Stat
+            label={t('summary.duration')}
+            value={formatDurationClock(record.durationSeconds)}
+          />
+          <Stat
+            label={
+              record.workoutType === 'running'
+                ? t('summary.distance')
+                : t('summary.setsCompleted')
+            }
+            value={
+              record.workoutType === 'running'
+                ? record.running?.actualDistanceKm ?? 0
+                : completedSets
+            }
+            unit={record.workoutType === 'running' ? t('unit.km') : undefined}
+          />
+          <Stat
+            label={t('summary.volume')}
+            value={volumeKg > 0 ? volumeKg.toLocaleString() : '—'}
+            unit={volumeKg > 0 ? t('unit.kg') : undefined}
+          />
+        </Card>
+
+        {earnedPrs.length > 0 && (
+          <Card className="space-y-2 border-success/40 p-3.5">
+            <div className="flex items-center gap-1.5 text-sm font-semibold text-success">
+              <Award className="h-4 w-4" aria-hidden />
+              {t('summary.newPr')}
+            </div>
+            <div className="space-y-1 text-sm tabular-nums">
+              {earnedPrs.map((pr) => (
+                <div key={pr.name} className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{pr.name}</span>
+                  <span className="font-bold nowrap-unit">
+                    {pr.weightKg} {t('unit.kg')} × {pr.reps}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        {recommendations.length > 0 && (
+          <Section
+            title={t('summary.nextWorkout')}
+            action={
+              actionableRecs.length > 1 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    await acceptAllSuitableRecommendations(actionableRecs);
+                    const nextMap = { ...decidedIds };
+                    for (const r of actionableRecs) nextMap[r.exerciseId] = 'accepted';
+                    setDecidedIds(nextMap);
+                  }}
+                >
+                  {t('home.acceptAll', { n: actionableRecs.length })}
+                </Button>
+              )
+            }
           >
-            Done
-          </button>
-        </div>
-      </motion.div>
-    </div>
+            <p className="text-xs text-ink-2">{t('summary.nextHint')}</p>
+            <div className="space-y-2.5">
+              {recommendations.map((rec) => {
+                const status = decidedIds[rec.exerciseId];
+                const changed = rec.suggestedWeightKg !== rec.currentTargetWeightKg;
+                return (
+                  <Card key={rec.exerciseId} inset className="space-y-2 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">{rec.exerciseName}</span>
+                      <StatusBadge
+                        tone={
+                          rec.action === 'increase'
+                            ? 'success'
+                            : rec.action === 'decrease'
+                              ? 'danger'
+                              : 'neutral'
+                        }
+                        icon={
+                          rec.action === 'increase' ? (
+                            <TrendingUp className="h-3 w-3" aria-hidden />
+                          ) : rec.action === 'decrease' ? (
+                            <TrendingDown className="h-3 w-3" aria-hidden />
+                          ) : undefined
+                        }
+                      >
+                        <span className="tabular-nums nowrap-unit">
+                          {rec.previousWeightKg ?? rec.currentTargetWeightKg} →{' '}
+                          {rec.suggestedWeightKg} {t('unit.kg')}
+                        </span>
+                      </StatusBadge>
+                    </div>
+
+                    <InfoTip label={t('workout.whyWeight')}>{rec.reason}</InfoTip>
+
+                    {status ? (
+                      <div className="inline-flex items-center gap-1 text-xs font-semibold text-success">
+                        <Check className="h-3.5 w-3.5" aria-hidden />
+                        {status === 'accepted'
+                          ? t('summary.updatedTo', { n: rec.suggestedWeightKg })
+                          : t('summary.keptAt', { n: rec.currentTargetWeightKg })}
+                      </div>
+                    ) : (
+                      changed && (
+                        <div className="flex flex-wrap gap-2 pt-0.5">
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={async () => {
+                              await applyRecommendation(rec, 'accepted');
+                              setDecidedIds({
+                                ...decidedIds,
+                                [rec.exerciseId]: 'accepted',
+                              });
+                            }}
+                          >
+                            {t('summary.acceptWeight', { n: rec.suggestedWeightKg })}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={async () => {
+                              await applyRecommendation(rec, 'rejected');
+                              setDecidedIds({
+                                ...decidedIds,
+                                [rec.exerciseId]: 'rejected',
+                              });
+                            }}
+                          >
+                            {t('summary.keepWeight', { n: rec.currentTargetWeightKg })}
+                          </Button>
+                        </div>
+                      )
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          </Section>
+        )}
+      </div>
+    </Sheet>
   );
 }

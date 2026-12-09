@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { MotionConfig } from 'framer-motion';
 import type {
@@ -33,6 +33,13 @@ import {
 } from '../services/workoutWorkflow';
 
 export type MainNavTab = 'home' | 'program' | 'progress' | 'history' | 'more';
+const NAV_TABS: MainNavTab[] = ['home', 'program', 'progress', 'history', 'more'];
+
+function parseHashRoute(): string[] {
+  if (typeof window === 'undefined') return ['home'];
+  const path = window.location.hash.replace(/^#\/?/, '');
+  return (path || 'home').split('/');
+}
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -48,6 +55,9 @@ interface AppContextValue {
   isReady: boolean;
   activeTab: MainNavTab;
   setActiveTab: (tab: MainNavTab) => void;
+  /** Hash route segments, e.g. ['more','profile']. */
+  route: string[];
+  navigate: (path: string) => void;
   isWorkoutLoggerOpen: boolean;
   setIsWorkoutLoggerOpen: (open: boolean) => void;
   isBodyRecoveryModalOpen: boolean;
@@ -91,6 +101,13 @@ interface AppContextValue {
 
   // Actions
   startRoutineWorkout: (routine: WorkoutRoutine | null, customTitle?: string, date?: string) => Promise<void>;
+  pendingWorkoutConflict: {
+    routine: WorkoutRoutine | null;
+    customTitle?: string;
+    date?: string;
+  } | null;
+  confirmReplaceActiveWorkout: () => Promise<void>;
+  cancelWorkoutConflict: () => void;
   completeCurrentWorkout: () => Promise<void>;
   applyRecommendation: (
     rec: WeightRecommendation,
@@ -105,8 +122,46 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isReady, setIsReady] = useState(false);
-  const [activeTab, setActiveTab] = useState<MainNavTab>('home');
-  const [isWorkoutLoggerOpen, setIsWorkoutLoggerOpen] = useState(false);
+  const [route, setRoute] = useState<string[]>(parseHashRoute);
+  const [isWorkoutLoggerOpenState, setLoggerOpenState] = useState(false);
+  const activeTab: MainNavTab = (NAV_TABS as string[]).includes(route[0])
+    ? (route[0] as MainNavTab)
+    : 'home';
+
+  const navigate = (path: string) => {
+    if (path === route.join('/')) return;
+    window.history.pushState({}, '', `#/${path}`);
+    setRoute(path.split('/'));
+  };
+  const setActiveTab = (tab: MainNavTab) => navigate(tab);
+
+  const setIsWorkoutLoggerOpen = (open: boolean) => {
+    if (open && !isWorkoutLoggerOpenState) {
+      window.history.pushState({ workout: true }, '', window.location.href);
+      setLoggerOpenState(true);
+    } else if (!open && isWorkoutLoggerOpenState) {
+      setLoggerOpenState(false);
+      if (window.history.state?.workout) window.history.back();
+    }
+  };
+  const isWorkoutLoggerOpen = isWorkoutLoggerOpenState;
+
+  const [pendingWorkoutConflict, setPendingWorkoutConflict] = useState<{
+    routine: WorkoutRoutine | null;
+    customTitle?: string;
+    date?: string;
+  } | null>(null);
+  const completingRef = useRef(false);
+
+  // Browser Back / Forward support
+  useEffect(() => {
+    const onPop = () => {
+      setRoute(parseHashRoute());
+      setLoggerOpenState(Boolean(window.history.state?.workout));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [isBodyRecoveryModalOpen, setIsBodyRecoveryModalOpen] = useState(false);
   const [isWeeklyReportModalOpen, setIsWeeklyReportModalOpen] = useState(false);
   const [isExerciseLibraryModalOpen, setIsExerciseLibraryModalOpen] = useState(false);
@@ -252,6 +307,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const weeklyTemplate = weeklyTemplateData ?? createInitialWeeklyTemplate();
   const activeWorkout = activeWorkoutData ?? null;
 
+  // Sync <html lang> with selected language for Thai typography & accessibility
+  useEffect(() => {
+    document.documentElement.lang = settings.language;
+  }, [settings.language]);
+
   // Apply theme (light / dark / system) deterministically to <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -297,6 +357,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     customTitle?: string,
     date?: string
   ) => {
+    if (activeWorkout) {
+      if (routine && activeWorkout.routineId === routine.id) {
+        setIsWorkoutLoggerOpen(true);
+        return;
+      }
+      setPendingWorkoutConflict({ routine, customTitle, date });
+      return;
+    }
     await startWorkoutSession({
       routine,
       customTitle,
@@ -309,17 +377,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsWorkoutLoggerOpen(true);
   };
 
+  const confirmReplaceActiveWorkout = async () => {
+    if (!pendingWorkoutConflict) return;
+    const { routine, customTitle, date } = pendingWorkoutConflict;
+    setPendingWorkoutConflict(null);
+    await startWorkoutSession({
+      routine,
+      customTitle,
+      date,
+      exercisesMap,
+      workouts,
+      recoveryLogs,
+      settings,
+    });
+    setIsWorkoutLoggerOpen(true);
+  };
+
+  const cancelWorkoutConflict = () => {
+    setPendingWorkoutConflict(null);
+  };
+
   const completeCurrentWorkout = async () => {
-    if (!activeWorkout) return;
-    const { record, nextRecommendations } = await finishActiveWorkoutSession({
-      active: activeWorkout,
-      latestBodyWeightKg,
-    });
-    setIsWorkoutLoggerOpen(false);
-    setCompletedSummaryModal({
-      record,
-      recommendations: nextRecommendations,
-    });
+    if (!activeWorkout || completingRef.current) return;
+    completingRef.current = true;
+    try {
+      const { record, nextRecommendations } = await finishActiveWorkoutSession({
+        active: activeWorkout,
+        latestBodyWeightKg,
+      });
+      setIsWorkoutLoggerOpen(false);
+      setCompletedSummaryModal({
+        record,
+        recommendations: nextRecommendations,
+      });
+    } finally {
+      completingRef.current = false;
+    }
   };
 
   const applyRecommendation = async (
@@ -420,6 +513,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isReady,
     activeTab,
     setActiveTab,
+    route,
+    navigate,
     isWorkoutLoggerOpen,
     setIsWorkoutLoggerOpen,
     isBodyRecoveryModalOpen,
@@ -457,6 +552,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isStandaloneInstalled,
     storagePersisted,
     startRoutineWorkout,
+    pendingWorkoutConflict,
+    confirmReplaceActiveWorkout,
+    cancelWorkoutConflict,
     completeCurrentWorkout,
     applyRecommendation,
     acceptAllSuitableRecommendations,

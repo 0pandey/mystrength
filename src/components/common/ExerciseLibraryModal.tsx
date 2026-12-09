@@ -3,12 +3,12 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  Dumbbell,
   Edit3,
   ExternalLink,
   Plus,
   Search,
   Trash2,
-  X,
 } from 'lucide-react';
 import type {
   EquipmentType,
@@ -20,8 +20,25 @@ import type {
 } from '../../types';
 import { db } from '../../db/database';
 import { useApp } from '../../context/AppContext';
+import { localName, useT } from '../../i18n';
 import { makeId } from '../../services/workoutWorkflow';
-import { getWeightConventionLabel } from '../../services/weightCalculations';
+import {
+  Button,
+  Card,
+  Chip,
+  ChipRow,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Input,
+  ListGroup,
+  ListRow,
+  SearchField,
+  Select,
+  Sheet,
+  StatusBadge,
+  Textarea,
+} from '../ui';
 
 const CATEGORIES: ExerciseCategory[] = [
   'Powerlifting',
@@ -58,16 +75,30 @@ const MUSCLE_OPTIONS: MuscleGroup[] = [
   'Cardiovascular',
 ];
 
-const EQUIPMENT_OPTIONS: { value: EquipmentType; label: string; defaultConv: WeightConvention }[] = [
-  { value: 'barbell', label: 'Barbell (Plates excl. bar)', defaultConv: 'barbell' },
-  { value: 'dumbbell', label: 'Dumbbell (Per hand)', defaultConv: 'dumbbell' },
-  { value: 'cable', label: 'Cable Stack', defaultConv: 'cable' },
-  { value: 'machine_stack', label: 'Weight-Stack Machine', defaultConv: 'machine_stack' },
-  { value: 'machine_plate', label: 'Plate-Loaded Machine', defaultConv: 'machine_plate' },
-  { value: 'bodyweight', label: 'Bodyweight (+Added load)', defaultConv: 'bodyweight' },
-  { value: 'running', label: 'Running / Outdoor Cardio', defaultConv: 'cardio' },
-  { value: 'cardio_machine', label: 'Cardio Machine', defaultConv: 'cardio' },
+const EQUIPMENT_FILTERS: ('All' | EquipmentType)[] = [
+  'All',
+  'barbell',
+  'dumbbell',
+  'cable',
+  'machine_stack',
+  'machine_plate',
+  'bodyweight',
+  'running',
+  'cardio_machine',
 ];
+
+const EQUIPMENT_CONV_MAP: Record<EquipmentType, WeightConvention> = {
+  barbell: 'barbell',
+  dumbbell: 'dumbbell',
+  cable: 'cable',
+  machine_stack: 'machine_stack',
+  machine_plate: 'machine_plate',
+  bodyweight: 'bodyweight',
+  running: 'cardio',
+  cardio_machine: 'cardio',
+  kettlebell: 'dumbbell',
+  band: 'bodyweight',
+};
 
 export function ExerciseLibraryModal({
   isOpen,
@@ -80,43 +111,17 @@ export function ExerciseLibraryModal({
   initialCreateMode?: boolean;
   onCreatedExercise?: (ex: ExerciseDefinition) => void;
 }) {
-  const { exercises, settings } = useApp();
+  const { exercises } = useApp();
+  const { t, lang } = useT();
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ExerciseCategory>('All');
+  const [selectedEquipment, setSelectedEquipment] = useState<'All' | EquipmentType>('All');
   const [showArchived, setShowArchived] = useState(false);
   const [viewingExercise, setViewingExercise] = useState<ExerciseDefinition | null>(null);
+  const [confirmDeleteEx, setConfirmDeleteEx] = useState<ExerciseDefinition | null>(null);
   const [editingExercise, setEditingExercise] = useState<Partial<ExerciseDefinition> | null>(
-    initialCreateMode
-      ? {
-          name: '',
-          category: 'Chest',
-          primaryMuscles: ['Chest'],
-          secondaryMuscles: [],
-          equipment: 'dumbbell',
-          weightConvention: 'dumbbell',
-          isMainLift: false,
-          progressionMode: 'double',
-          defaultSets: 3,
-          defaultReps: 10,
-          repRangeMin: 8,
-          repRangeMax: 12,
-          weightIncrementKg: 1,
-          defaultRestSeconds: 90,
-          instructions: ['Control the eccentric and maintain stable posture.'],
-          cues: ['Smooth full range of motion'],
-          commonMistakes: ['Using excessive momentum'],
-          alternatives: [],
-          isCustom: true,
-        }
-      : null
+    null
   );
-
-  React.useEffect(() => {
-    if (isOpen && initialCreateMode && !editingExercise) {
-      openCreateNew();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialCreateMode]);
 
   const openCreateNew = () => {
     setEditingExercise({
@@ -143,11 +148,19 @@ export function ExerciseLibraryModal({
     });
   };
 
+  React.useEffect(() => {
+    if (isOpen && initialCreateMode && !editingExercise) {
+      openCreateNew();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialCreateMode]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return exercises
       .filter((e) => (showArchived ? e.isArchived : !e.isArchived))
       .filter((e) => (selectedCategory === 'All' ? true : e.category === selectedCategory))
+      .filter((e) => (selectedEquipment === 'All' ? true : e.equipment === selectedEquipment))
       .filter((e) => {
         if (!q) return true;
         return (
@@ -157,9 +170,7 @@ export function ExerciseLibraryModal({
         );
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [exercises, query, selectedCategory, showArchived]);
-
-  if (!isOpen) return null;
+  }, [exercises, query, selectedCategory, selectedEquipment, showArchived]);
 
   const handleSaveExercise = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,7 +239,6 @@ export function ExerciseLibraryModal({
 
   const handleDeleteCustom = async (ex: ExerciseDefinition) => {
     if (!ex.isCustom) return;
-    // Also clean from future routine templates while preserving all historical WorkoutRecords!
     const allRoutines = await db.routines.toArray();
     await db.transaction('rw', [db.exercises, db.routines], async () => {
       for (const r of allRoutines) {
@@ -241,87 +251,60 @@ export function ExerciseLibraryModal({
       }
       await db.exercises.delete(ex.id);
     });
+    setConfirmDeleteEx(null);
     setViewingExercise(null);
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Exercise Library"
-    >
-      <div className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        {/* Top bar */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-50">
-              {editingExercise
-                ? editingExercise.id
-                  ? 'Edit Exercise'
-                  : 'Create Custom Exercise'
-                : viewingExercise
-                  ? viewingExercise.name
-                  : `Exercise Library (${exercises.filter((e) => !e.isArchived).length})`}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Offline technique guides, weight conventions & custom exercises
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {!editingExercise && (
-              <button
-                type="button"
-                onClick={openCreateNew}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-500"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New Exercise
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (editingExercise) {
-                  setEditingExercise(null);
-                } else if (viewingExercise) {
-                  setViewingExercise(null);
-                } else {
-                  onClose();
-                }
-              }}
-              className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+  const handleClose = () => {
+    if (editingExercise) setEditingExercise(null);
+    else if (viewingExercise) setViewingExercise(null);
+    else onClose();
+  };
 
-        {/* Form Mode */}
+  const title = editingExercise
+    ? editingExercise.id
+      ? t('program.editExercise')
+      : t('program.createCustom')
+    : viewingExercise
+      ? localName(viewingExercise, lang)
+      : t('program.exerciseLibrary');
+
+  return (
+    <>
+      <Sheet
+        open={isOpen}
+        onClose={handleClose}
+        title={title}
+        size="lg"
+        headerAction={
+          !editingExercise &&
+          !viewingExercise && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus className="h-3.5 w-3.5" aria-hidden />}
+              onClick={openCreateNew}
+            >
+              {t('common.custom')}
+            </Button>
+          )
+        }
+      >
         {editingExercise ? (
-          <form onSubmit={handleSaveExercise} className="flex-1 overflow-y-auto p-4 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Exercise Name *
-                </label>
-                <input
+          <form onSubmit={handleSaveExercise} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={`${t('program.routineName')} *`}>
+                <Input
                   type="text"
                   required
                   value={editingExercise.name ?? ''}
                   onChange={(e) =>
                     setEditingExercise({ ...editingExercise, name: e.target.value })
                   }
-                  placeholder="e.g. Pendlay Barbell Row"
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Category
-                </label>
-                <select
+              </Field>
+              <Field label={t('program.category')}>
+                <Select
                   value={editingExercise.category ?? 'Chest'}
                   onChange={(e) =>
                     setEditingExercise({
@@ -329,48 +312,39 @@ export function ExerciseLibraryModal({
                       category: e.target.value as ExerciseCategory,
                     })
                   }
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
-                </select>
-              </div>
+                </Select>
+              </Field>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Equipment
-                </label>
-                <select
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={t('program.equipment')}>
+                <Select
                   value={editingExercise.equipment ?? 'dumbbell'}
                   onChange={(e) => {
                     const eq = e.target.value as EquipmentType;
-                    const found = EQUIPMENT_OPTIONS.find((o) => o.value === eq);
                     setEditingExercise({
                       ...editingExercise,
                       equipment: eq,
-                      weightConvention: found?.defaultConv ?? 'dumbbell',
+                      weightConvention: EQUIPMENT_CONV_MAP[eq] ?? 'dumbbell',
                     });
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
-                  {EQUIPMENT_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
+                  {EQUIPMENT_FILTERS.filter((e) => e !== 'All').map((eq) => (
+                    <option key={eq} value={eq}>
+                      {t(`eq.${eq}`)}
                     </option>
                   ))}
-                </select>
-              </div>
+                </Select>
+              </Field>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Weight Convention
-                </label>
-                <select
+              <Field label={t('program.weightRule')}>
+                <Select
                   value={editingExercise.weightConvention ?? 'dumbbell'}
                   onChange={(e) =>
                     setEditingExercise({
@@ -378,55 +352,42 @@ export function ExerciseLibraryModal({
                       weightConvention: e.target.value as WeightConvention,
                     })
                   }
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="barbell">Barbell: Combined plates (excl. bar)</option>
-                  <option value="dumbbell">Dumbbell: Weight per hand</option>
-                  <option value="cable">Cable: Displayed stack weight</option>
-                  <option value="machine_stack">Machine: Displayed stack weight</option>
-                  <option value="machine_plate">Plate Machine: Combined added plates</option>
-                  <option value="bodyweight">Bodyweight (+ external load)</option>
-                  <option value="cardio">Cardio: Distance & duration</option>
-                </select>
-              </div>
+                  <option value="barbell">{t('conv.barbell.short')}</option>
+                  <option value="dumbbell">{t('conv.dumbbell.short')}</option>
+                  <option value="cable">{t('conv.cable.short')}</option>
+                  <option value="machine_stack">{t('conv.machine_stack.short')}</option>
+                  <option value="machine_plate">{t('conv.machine_plate.short')}</option>
+                  <option value="bodyweight">{t('conv.bodyweight.short')}</option>
+                  <option value="cardio">{t('conv.cardio.short')}</option>
+                </Select>
+              </Field>
             </div>
 
-            {/* Primary muscles multi-select pills */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Target Muscle Groups
-              </label>
+            <Field label={t('program.muscleGroup')}>
               <div className="flex flex-wrap gap-1.5">
                 {MUSCLE_OPTIONS.map((m) => {
                   const active = (editingExercise.primaryMuscles ?? []).includes(m);
                   return (
-                    <button
+                    <Chip
                       key={m}
-                      type="button"
+                      selected={active}
                       onClick={() => {
                         const curr = editingExercise.primaryMuscles ?? [];
                         const next = active ? curr.filter((x) => x !== m) : [...curr, m];
                         setEditingExercise({ ...editingExercise, primaryMuscles: next });
                       }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                      }`}
                     >
                       {m}
-                    </button>
+                    </Chip>
                   );
                 })}
               </div>
-            </div>
+            </Field>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Default Sets
-                </label>
-                <input
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field label={t('program.sets')}>
+                <Input
                   type="number"
                   min={1}
                   max={15}
@@ -437,14 +398,10 @@ export function ExerciseLibraryModal({
                       defaultSets: Math.max(1, Number(e.target.value) || 1),
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Rep Range Min
-                </label>
-                <input
+              </Field>
+              <Field label={t('program.repRangeMin')}>
+                <Input
                   type="number"
                   min={1}
                   max={100}
@@ -455,14 +412,10 @@ export function ExerciseLibraryModal({
                       repRangeMin: Math.max(1, Number(e.target.value) || 1),
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Rep Range Max
-                </label>
-                <input
+              </Field>
+              <Field label={t('program.repRangeMax')}>
+                <Input
                   type="number"
                   min={1}
                   max={100}
@@ -474,14 +427,10 @@ export function ExerciseLibraryModal({
                       defaultReps: Math.max(1, Number(e.target.value) || 1),
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Increment (kg)
-                </label>
-                <input
+              </Field>
+              <Field label={t('program.incrementKg')}>
+                <Input
                   type="number"
                   min={0}
                   step="0.25"
@@ -492,17 +441,13 @@ export function ExerciseLibraryModal({
                       weightIncrementKg: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
                 />
-              </div>
+              </Field>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Progression Style
-                </label>
-                <select
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={t('program.progressionStyle')}>
+                <Select
                   value={editingExercise.progressionMode ?? 'double'}
                   onChange={(e) =>
                     setEditingExercise({
@@ -511,18 +456,14 @@ export function ExerciseLibraryModal({
                       isMainLift: e.target.value === 'linear',
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
                 >
-                  <option value="double">Double Progression (Accessory)</option>
-                  <option value="linear">Linear Weight Step (Main Lift)</option>
-                  <option value="none">Manual / No Auto-Progression</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Default Rest (sec)
-                </label>
-                <input
+                  <option value="double">{t('program.progDouble')}</option>
+                  <option value="linear">{t('program.progLinear')}</option>
+                  <option value="none">{t('program.progNone')}</option>
+                </Select>
+              </Field>
+              <Field label={t('program.restSec')}>
+                <Input
                   type="number"
                   min={0}
                   step={15}
@@ -533,36 +474,12 @@ export function ExerciseLibraryModal({
                       defaultRestSeconds: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
                 />
-              </div>
-              {editingExercise.weightConvention === 'machine_plate' && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Starting Sled Resistance (kg)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={editingExercise.startingResistanceKg ?? 0}
-                    onChange={(e) =>
-                      setEditingExercise({
-                        ...editingExercise,
-                        startingResistanceKg: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 tabular-nums"
-                  />
-                </div>
-              )}
+              </Field>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Technique Instructions (one step per line)
-              </label>
-              <textarea
+            <Field label={t('workout.instructions')}>
+              <Textarea
                 rows={3}
                 value={(editingExercise.instructions ?? []).join('\n')}
                 onChange={(e) =>
@@ -571,136 +488,93 @@ export function ExerciseLibraryModal({
                     instructions: e.target.value.split('\n'),
                   })
                 }
-                placeholder="1. Setup position&#10;2. Brace core and execute smoothly"
-                className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
               />
-            </div>
+            </Field>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Quick Gym Cues (one per line)
-                </label>
-                <textarea
-                  rows={2}
-                  value={(editingExercise.cues ?? []).join('\n')}
-                  onChange={(e) =>
-                    setEditingExercise({
-                      ...editingExercise,
-                      cues: e.target.value.split('\n'),
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Optional Reference Video URL
-                </label>
-                <input
-                  type="url"
-                  value={editingExercise.videoUrl ?? ''}
-                  onChange={(e) =>
-                    setEditingExercise({ ...editingExercise, videoUrl: e.target.value })
-                  }
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                />
-              </div>
-            </div>
+            <Field label={t('program.videoUrl')}>
+              <Input
+                type="url"
+                value={editingExercise.videoUrl ?? ''}
+                onChange={(e) =>
+                  setEditingExercise({ ...editingExercise, videoUrl: e.target.value })
+                }
+                placeholder="https://..."
+              />
+            </Field>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingExercise(null)}
-                className="px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-              >
-                Cancel
-              </button>
-              <button
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" onClick={() => setEditingExercise(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 text-white hover:bg-blue-500"
+                variant="primary"
+                icon={<Check className="h-4 w-4" aria-hidden />}
               >
-                <Check className="w-4 h-4" />
-                Save Exercise
-              </button>
+                {t('common.save')}
+              </Button>
             </div>
           </form>
         ) : viewingExercise ? (
-          /* Detail View */
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                {viewingExercise.category}
-              </span>
-              <span className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                {getWeightConventionLabel(
-                  viewingExercise.weightConvention,
-                  settings.barbellWeightKg,
-                  settings.barbellWeightVerified
-                )}
-              </span>
-              <span className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
-                Increment: +{viewingExercise.weightIncrementKg} kg
-              </span>
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge tone="brand">{viewingExercise.category}</StatusBadge>
+              <StatusBadge>{t(`eq.${viewingExercise.equipment}`)}</StatusBadge>
+              <StatusBadge>
+                {t(`conv.${viewingExercise.weightConvention}.short`)}
+              </StatusBadge>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Default Plan</div>
-                <div className="text-sm font-bold tabular-nums mt-0.5">
+            <Card inset className="grid grid-cols-3 gap-3 p-3.5 text-xs">
+              <div>
+                <div className="text-ink-3">{t('program.sets')}</div>
+                <div className="mt-0.5 font-bold tabular-nums">
                   {viewingExercise.defaultSets} × {viewingExercise.repRangeMin}–
                   {viewingExercise.repRangeMax}
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Progression</div>
-                <div className="text-sm font-bold capitalize mt-0.5">
-                  {viewingExercise.progressionMode}
+              <div>
+                <div className="text-ink-3">{t('program.incrementKg')}</div>
+                <div className="mt-0.5 font-bold tabular-nums nowrap-unit">
+                  +{viewingExercise.weightIncrementKg} {t('unit.kg')}
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Rest Timer</div>
-                <div className="text-sm font-bold tabular-nums mt-0.5">
+              <div>
+                <div className="text-ink-3">{t('program.restSec')}</div>
+                <div className="mt-0.5 font-bold tabular-nums">
                   {viewingExercise.defaultRestSeconds}s
                 </div>
               </div>
-            </div>
+            </Card>
 
             {viewingExercise.instructions.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Step-by-Step Instructions
-                </h4>
-                <ol className="list-decimal list-inside space-y-1.5 text-sm text-slate-700 dark:text-slate-200">
-                  {viewingExercise.instructions.map((step, idx) => (
-                    <li key={idx}>{step}</li>
+              <div className="space-y-1.5">
+                <div className="font-semibold text-ink-2">{t('workout.instructions')}</div>
+                <ol className="list-inside list-decimal space-y-1.5">
+                  {viewingExercise.instructions.map((step, i) => (
+                    <li key={i}>{step}</li>
                   ))}
                 </ol>
               </div>
             )}
 
             {viewingExercise.cues.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1.5">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                  Key Technique Cues
-                </h4>
-                <ul className="list-disc list-inside space-y-1 text-sm text-slate-700 dark:text-slate-200">
-                  {viewingExercise.cues.map((c, idx) => (
-                    <li key={idx}>{c}</li>
+              <div className="space-y-1.5 rounded-control bg-success-soft p-3.5">
+                <div className="font-semibold text-success">{t('workout.cues')}</div>
+                <ul className="list-inside list-disc space-y-1">
+                  {viewingExercise.cues.map((c, i) => (
+                    <li key={i}>{c}</li>
                   ))}
                 </ul>
               </div>
             )}
 
             {viewingExercise.commonMistakes.length > 0 && (
-              <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 space-y-1.5">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Common Mistakes to Avoid
-                </h4>
-                <ul className="list-disc list-inside space-y-1 text-sm text-slate-700 dark:text-slate-200">
-                  {viewingExercise.commonMistakes.map((m, idx) => (
-                    <li key={idx}>{m}</li>
+              <div className="space-y-1.5 rounded-control bg-warn-soft p-3.5">
+                <div className="font-semibold text-warn">{t('workout.mistakes')}</div>
+                <ul className="list-inside list-disc space-y-1">
+                  {viewingExercise.commonMistakes.map((m, i) => (
+                    <li key={i}>{m}</li>
                   ))}
                 </ul>
               </div>
@@ -711,159 +585,158 @@ export function ExerciseLibraryModal({
                 href={viewingExercise.videoUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-ink hover:underline"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Open Video Reference
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                {t('program.videoUrl')}
               </a>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setViewingExercise(null)}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-              >
-                ← Back to Library
-              </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+              <Button size="sm" variant="secondary" onClick={() => setViewingExercise(null)}>
+                {t('common.back')}
+              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Edit3 className="h-3.5 w-3.5" aria-hidden />}
                   onClick={() => setEditingExercise({ ...viewingExercise })}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white hover:bg-blue-500"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  Edit
-                </button>
-                <button
-                  type="button"
+                  {t('common.edit')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={
+                    viewingExercise.isArchived ? (
+                      <ArchiveRestore className="h-3.5 w-3.5" aria-hidden />
+                    ) : (
+                      <Archive className="h-3.5 w-3.5" aria-hidden />
+                    )
+                  }
                   onClick={() => handleToggleArchive(viewingExercise)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                 >
-                  {viewingExercise.isArchived ? (
-                    <>
-                      <ArchiveRestore className="w-3.5 h-3.5" />
-                      Unarchive
-                    </>
-                  ) : (
-                    <>
-                      <Archive className="w-3.5 h-3.5" />
-                      Archive
-                    </>
-                  )}
-                </button>
+                  {viewingExercise.isArchived
+                    ? t('program.unarchive')
+                    : t('program.archive')}
+                </Button>
                 {viewingExercise.isCustom && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCustom(viewingExercise)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25"
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}
+                    onClick={() => setConfirmDeleteEx(viewingExercise)}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete Custom
-                  </button>
+                    {t('common.delete')}
+                  </Button>
                 )}
               </div>
             </div>
           </div>
         ) : (
-          /* Browse Mode */
-          <>
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search 50+ built-in & custom exercises..."
-                    className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowArchived(!showArchived)}
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                    showArchived
-                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {showArchived ? 'Archived' : 'Active'}
-                </button>
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <div className="flex-1">
+                <SearchField
+                  value={query}
+                  onChange={setQuery}
+                  placeholder={t('program.searchPlaceholder')}
+                  label={t('common.search')}
+                />
               </div>
-              <div className="flex gap-1.5 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory('All')}
-                  className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${
-                    selectedCategory === 'All'
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  All
-                </button>
-                {CATEGORIES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setSelectedCategory(c)}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${
-                      selectedCategory === c
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
+              <Chip
+                selected={showArchived}
+                onClick={() => setShowArchived(!showArchived)}
+              >
+                {t('common.archived')}
+              </Chip>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {filtered.length === 0 ? (
-                <div className="py-10 text-center text-sm text-slate-500">
-                  {showArchived ? 'No archived exercises.' : 'No exercises match your search.'}
-                </div>
-              ) : (
-                filtered.map((ex) => (
-                  <button
-                    key={ex.id}
-                    type="button"
-                    onClick={() => setViewingExercise(ex)}
-                    className="w-full text-left p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-center justify-between gap-3"
+            <ChipRow>
+              <Chip
+                selected={selectedCategory === 'All'}
+                onClick={() => setSelectedCategory('All')}
+              >
+                {t('common.all')}
+              </Chip>
+              {CATEGORIES.map((c) => (
+                <Chip
+                  key={c}
+                  selected={selectedCategory === c}
+                  onClick={() => setSelectedCategory(c)}
+                >
+                  {c}
+                </Chip>
+              ))}
+            </ChipRow>
+
+            <ChipRow>
+              {EQUIPMENT_FILTERS.map((eq) => (
+                <Chip
+                  key={eq}
+                  selected={selectedEquipment === eq}
+                  onClick={() => setSelectedEquipment(eq)}
+                >
+                  {eq === 'All' ? t('program.equipment') : t(`eq.${eq}`)}
+                </Chip>
+              ))}
+            </ChipRow>
+
+            {filtered.length === 0 ? (
+              <EmptyState
+                icon={<Search className="h-5 w-5" />}
+                title={t('program.noMatchTitle')}
+                body={t('program.noMatchBody')}
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setSelectedCategory('All');
+                      setSelectedEquipment('All');
+                      setShowArchived(false);
+                    }}
                   >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {ex.name}
-                        </span>
+                    {t('common.clearFilters')}
+                  </Button>
+                }
+              />
+            ) : (
+              <ListGroup>
+                {filtered.map((ex) => (
+                  <ListRow
+                    key={ex.id}
+                    icon={<Dumbbell className="h-4 w-4" />}
+                    title={
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span>{localName(ex, lang)}</span>
                         {ex.isCustom && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-violet-500/15 text-violet-600 dark:text-violet-300">
-                            Custom
-                          </span>
+                          <StatusBadge tone="brand">{t('common.custom')}</StatusBadge>
                         )}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {ex.category} · {ex.primaryMuscles.join(', ')} ·{' '}
-                        {getWeightConventionLabel(
-                          ex.weightConvention,
-                          settings.barbellWeightKg,
-                          settings.barbellWeightVerified
-                        )}
-                      </div>
-                    </div>
-                    <span className="text-xs font-medium text-blue-600 dark:text-blue-400 shrink-0">
-                      Guide →
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </>
+                      </span>
+                    }
+                    subtitle={`${ex.category} · ${ex.primaryMuscles.join(', ')} · ${t(
+                      `eq.${ex.equipment}`
+                    )}`}
+                    onClick={() => setViewingExercise(ex)}
+                  />
+                ))}
+              </ListGroup>
+            )}
+          </div>
         )}
-      </div>
-    </div>
+      </Sheet>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteEx)}
+        title={t('common.delete')}
+        body={confirmDeleteEx ? localName(confirmDeleteEx, lang) : ''}
+        confirmLabel={t('common.delete')}
+        onCancel={() => setConfirmDeleteEx(null)}
+        onConfirm={() => confirmDeleteEx && handleDeleteCustom(confirmDeleteEx)}
+      />
+    </>
   );
 }

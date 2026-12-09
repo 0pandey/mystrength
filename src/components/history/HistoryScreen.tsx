@@ -1,13 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Calendar as CalendarIcon,
   Check,
   ChevronLeft,
   ChevronRight,
   Clock,
   Edit3,
-  FileText,
-  List,
+  History,
   Plus,
   Search,
   Trash2,
@@ -16,14 +14,13 @@ import {
 import type { FormQuality, RirValue, WorkoutRecord } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../db/database';
+import { useT } from '../../i18n';
 import {
   calculateTotalBarbellLoadKg,
   calculateWorkoutWorkingVolumeKg,
-  getShortConventionBadge,
 } from '../../services/weightCalculations';
 import { makeId } from '../../services/workoutWorkflow';
 import {
-  DAY_SHORT_EN,
   formatDurationClock,
   formatHumanDate,
   formatPaceMinPerKm,
@@ -31,16 +28,30 @@ import {
   parseLocalIsoDate,
   toLocalIsoDate,
 } from '../../utils/dates';
+import {
+  Button,
+  Card,
+  Chip,
+  ChipRow,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  PageHeader,
+  SearchField,
+  Segmented,
+  Select,
+  Sheet,
+  StatusBadge,
+  Textarea,
+} from '../ui';
 
 type StatusFilter = 'all_training' | 'completed' | 'partial' | 'skipped' | 'assessment';
 
 export function HistoryScreen() {
-  const {
-    workouts,
-    latestBodyWeightKg,
-    settings,
-    setIsWeeklyReportModalOpen,
-  } = useApp();
+  const { workouts, latestBodyWeightKg, setActiveTab } = useApp();
+  const { t, lang } = useT();
 
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [query, setQuery] = useState('');
@@ -49,12 +60,10 @@ export function HistoryScreen() {
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
   const [calendarMonthDate, setCalendarMonthDate] = useState<Date>(() => new Date());
 
-  // Detail & Edit modal state
   const [viewingWorkout, setViewingWorkout] = useState<WorkoutRecord | null>(null);
   const [editingDraft, setEditingDraft] = useState<WorkoutRecord | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Collect all distinct exercises that have ever appeared in historical records (even if later deleted from program!)
   const distinctHistoricalExercises = useMemo(() => {
     const map = new Map<string, string>();
     for (const w of workouts) {
@@ -82,7 +91,6 @@ export function HistoryScreen() {
       }
 
       if (selectedCalendarDate && w.date !== selectedCalendarDate) return false;
-
       if (
         exerciseFilterId !== 'ALL' &&
         !w.exercises.some((ex) => ex.exerciseId === exerciseFilterId)
@@ -100,13 +108,12 @@ export function HistoryScreen() {
     });
   }, [workouts, statusFilter, selectedCalendarDate, exerciseFilterId, query]);
 
-  // Calendar grid generation
   const calendarDays = useMemo(() => {
     const year = calendarMonthDate.getFullYear();
     const month = calendarMonthDate.getMonth();
     const firstOfMonth = new Date(year, month, 1, 12, 0, 0);
     const daysInMonth = new Date(year, month + 1, 0, 12, 0, 0).getDate();
-    const startOffset = getDayOfWeekIndex(firstOfMonth); // 0=Mon..6=Sun
+    const startOffset = getDayOfWeekIndex(firstOfMonth);
 
     const byDate = new Map<string, WorkoutRecord[]>();
     for (const w of workouts) {
@@ -153,122 +160,89 @@ export function HistoryScreen() {
     setEditingDraft(null);
   };
 
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    statusFilter !== 'all_training' ||
+    exerciseFilterId !== 'ALL' ||
+    Boolean(selectedCalendarDate);
+
+  const clearFilters = () => {
+    setQuery('');
+    setStatusFilter('all_training');
+    setExerciseFilterId('ALL');
+    setSelectedCalendarDate(null);
+  };
+
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
-            Workout History
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Complete local training log · Edit any session to recalculate analytics
-          </p>
-        </div>
+      <PageHeader
+        title={t('history.title')}
+        action={
+          <Segmented
+            label={t('history.title')}
+            value={viewMode}
+            onChange={(m) => {
+              setViewMode(m);
+              if (m === 'list') setSelectedCalendarDate(null);
+            }}
+            options={[
+              { value: 'list', label: t('history.list') },
+              { value: 'calendar', label: t('history.calendar') },
+            ]}
+          />
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsWeeklyReportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
-          >
-            <FileText className="w-3.5 h-3.5 text-violet-500" />
-            Weekly Report
-          </button>
-
-          <div className="flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('list');
-                setSelectedCalendarDate(null);
-              }}
-              className={`p-1.5 rounded-lg ${
-                viewMode === 'list'
-                  ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-2xs'
-                  : 'text-slate-500'
-              }`}
-              aria-label="List view"
-            >
-              <List className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('calendar')}
-              className={`p-1.5 rounded-lg ${
-                viewMode === 'calendar'
-                  ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-2xs'
-                  : 'text-slate-500'
-              }`}
-              aria-label="Calendar view"
-            >
-              <CalendarIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Search, Status Filter & Exercise History Filter */}
-      <div className="p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search workout, exercise, date, or note..."
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl bg-slate-100 dark:bg-slate-800"
-            />
-          </div>
-
-          <select
-            aria-label="Filter history by specific exercise"
+      {/* Search & Filters */}
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder={t('history.searchPlaceholder')}
+            label={t('common.search')}
+          />
+          <Select
+            aria-label={t('history.allExercises')}
             value={exerciseFilterId}
             onChange={(e) => setExerciseFilterId(e.target.value)}
-            className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-slate-100 dark:bg-slate-800"
           >
-            <option value="ALL">All Exercises (Full Session View)</option>
+            <option value="ALL">{t('history.allExercises')}</option>
             {distinctHistoricalExercises.map((ex) => (
               <option key={ex.id} value={ex.id}>
-                Exercise History: {ex.name}
+                {ex.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <ChipRow>
           {(
             [
-              { id: 'all_training', label: 'All Training' },
-              { id: 'completed', label: 'Completed' },
-              { id: 'partial', label: 'Partial' },
-              { id: 'skipped', label: 'Skipped' },
-              { id: 'assessment', label: 'Nov 19 Baseline' },
+              { id: 'all_training', label: t('common.all') },
+              { id: 'completed', label: t('status.completed') },
+              { id: 'partial', label: t('status.partial') },
+              { id: 'skipped', label: t('status.skipped') },
+              { id: 'assessment', label: t('status.baseline') },
             ] as const
           ).map((f) => (
-            <button
+            <Chip
               key={f.id}
-              type="button"
+              selected={statusFilter === f.id}
               onClick={() => setStatusFilter(f.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                statusFilter === f.id
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
             >
               {f.label}
-            </button>
+            </Chip>
           ))}
-        </div>
+        </ChipRow>
       </div>
 
       {/* Calendar View */}
       {viewMode === 'calendar' && (
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+        <Card className="space-y-3 p-4">
           <div className="flex items-center justify-between">
-            <button
-              type="button"
+            <IconButton
+              label={t('common.back')}
               onClick={() =>
                 setCalendarMonthDate(
                   new Date(
@@ -278,19 +252,17 @@ export function HistoryScreen() {
                   )
                 )
               }
-              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800"
-              aria-label="Previous month"
             >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+              <ChevronLeft className="h-4 w-4" />
+            </IconButton>
             <div className="text-sm font-bold">
-              {calendarMonthDate.toLocaleDateString('en-US', {
-                month: 'long',
-                year: 'numeric',
-              })}
+              {calendarMonthDate.toLocaleDateString(
+                lang === 'th' ? 'th-TH-u-ca-gregory' : 'en-US',
+                { month: 'long', year: 'numeric' }
+              )}
             </div>
-            <button
-              type="button"
+            <IconButton
+              label="Next"
               onClick={() =>
                 setCalendarMonthDate(
                   new Date(
@@ -300,16 +272,14 @@ export function HistoryScreen() {
                   )
                 )
               }
-              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800"
-              aria-label="Next month"
             >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+              <ChevronRight className="h-4 w-4" />
+            </IconButton>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate-400">
-            {DAY_SHORT_EN.map((d) => (
-              <div key={d}>{d}</div>
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-ink-3">
+            {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
+              <div key={idx}>{t(`dayShort.${idx}`)}</div>
             ))}
           </div>
 
@@ -333,31 +303,29 @@ export function HistoryScreen() {
                   key={cell.isoDate}
                   type="button"
                   onClick={() =>
-                    setSelectedCalendarDate(
-                      isSelected ? null : cell.isoDate
-                    )
+                    setSelectedCalendarDate(isSelected ? null : cell.isoDate)
                   }
-                  className={`h-11 rounded-xl flex flex-col items-center justify-center text-xs font-bold tabular-nums transition-colors ${
+                  className={`press flex h-11 flex-col items-center justify-center rounded-control text-xs font-bold tabular-nums ${
                     isSelected
-                      ? 'bg-blue-600 text-white'
+                      ? 'bg-brand text-brand-on'
                       : cell.records.length > 0
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
-                        : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                        ? 'bg-surface-2 text-ink'
+                        : 'text-ink-2 hover:bg-surface-2/60'
                   }`}
                 >
                   <span>{cell.dayNum}</span>
-                  <div className="flex gap-0.5 mt-0.5 h-1.5">
+                  <div className="mt-0.5 flex h-1.5 gap-0.5">
                     {hasCompleted && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-success" />
                     )}
                     {hasPartial && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-warn" />
                     )}
                     {hasSkipped && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-danger" />
                     )}
                     {hasBaseline && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-brand" />
                     )}
                   </div>
                 </button>
@@ -366,356 +334,363 @@ export function HistoryScreen() {
           </div>
 
           {selectedCalendarDate && (
-            <div className="flex items-center justify-between text-xs pt-1">
-              <span className="text-slate-500">
-                Filtering date: <strong>{selectedCalendarDate}</strong>
-              </span>
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <span className="text-ink-2">{selectedCalendarDate}</span>
               <button
                 type="button"
                 onClick={() => setSelectedCalendarDate(null)}
-                className="text-blue-600 dark:text-blue-400 font-semibold"
+                className="font-semibold text-brand-ink hover:underline"
               >
-                Show all dates
+                {t('common.clearFilters')}
               </button>
             </div>
           )}
-        </div>
+        </Card>
       )}
 
-      {/* Chronological Workout Cards */}
+      {/* Session List OR Contextual Empty States */}
       {filteredWorkouts.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-2">
-          <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
-            No Matching Records Found
-          </div>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            {statusFilter === 'all_training' && !query && exerciseFilterId === 'ALL'
-              ? 'Start your first planned session from Home to build your personal training history. (Switch filter to "Nov 19 Baseline" to inspect your initial strength assessment.)'
-              : 'Adjust your search or filters above to see other workouts.'}
-          </p>
-        </div>
+        <Card>
+          {hasActiveFilters ? (
+            <EmptyState
+              icon={<Search className="h-5 w-5" />}
+              title={t('history.noMatchTitle')}
+              body={t('history.noMatchBody')}
+              action={
+                <Button size="sm" variant="secondary" onClick={clearFilters}>
+                  {t('common.clearFilters')}
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={<History className="h-5 w-5" />}
+              title={t('history.emptyTitle')}
+              body={t('history.emptyBody')}
+              action={
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setActiveTab('home')}
+                >
+                  {t('history.goToWorkout')}
+                </Button>
+              }
+            />
+          )}
+        </Card>
       ) : (
         <div className="space-y-3">
           {filteredWorkouts.map((w) => {
             const volume = calculateWorkoutWorkingVolumeKg(w, latestBodyWeightKg);
+            const completedSetsCount = w.exercises.reduce(
+              (sum, ex) => sum + ex.sets.filter((s) => s.completed).length,
+              0
+            );
             const displayExercises =
               exerciseFilterId === 'ALL'
                 ? w.exercises
                 : w.exercises.filter((e) => e.exerciseId === exerciseFilterId);
 
             return (
-              <button
+              <Card
                 key={w.id}
-                type="button"
+                className="press cursor-pointer space-y-3 p-4"
                 onClick={() => {
                   setViewingWorkout(w);
                   setEditingDraft(null);
                   setConfirmDeleteId(null);
                 }}
-                className="w-full text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 transition-colors space-y-2.5 shadow-2xs"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setViewingWorkout(w);
+                    setEditingDraft(null);
+                    setConfirmDeleteId(null);
+                  }
+                }}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                        {w.routineNameSnapshot}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                          w.kind === 'baseline_assessment'
-                            ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-                            : w.status === 'completed'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : w.status === 'partial'
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {w.kind === 'baseline_assessment' ? 'Baseline' : w.status}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2 tabular-nums">
-                      <span>{formatHumanDate(w.date, settings.language)}</span>
-                      {w.durationSeconds > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {Math.round(w.durationSeconds / 60)} min
-                          </span>
-                        </>
-                      )}
-                      {volume > 0 && (
-                        <>
-                          <span>·</span>
-                          <span>Vol: {volume.toLocaleString()} kg</span>
-                        </>
-                      )}
-                    </div>
+                {/* Header & Status */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold leading-snug">
+                      {w.routineNameSnapshot}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-ink-2">
+                      {formatHumanDate(w.date, lang)}
+                    </p>
                   </div>
-                  <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                    Details →
-                  </span>
+                  <StatusBadge
+                    tone={
+                      w.kind === 'baseline_assessment'
+                        ? 'brand'
+                        : w.status === 'completed'
+                          ? 'success'
+                          : w.status === 'partial'
+                            ? 'warn'
+                            : 'danger'
+                    }
+                  >
+                    {w.kind === 'baseline_assessment'
+                      ? t('status.baseline')
+                      : t(`status.${w.status}`)}
+                  </StatusBadge>
                 </div>
 
+                {/* Metrics Row */}
+                {(w.durationSeconds > 0 || completedSetsCount > 0 || volume > 0) && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2 tabular-nums">
+                    {w.durationSeconds > 0 && (
+                      <span className="inline-flex items-center gap-1 nowrap-unit">
+                        <Clock className="h-3.5 w-3.5" aria-hidden />
+                        {Math.round(w.durationSeconds / 60)} {t('unit.min')}
+                      </span>
+                    )}
+                    {completedSetsCount > 0 && (
+                      <span className="nowrap-unit">
+                        {t('unit.sets', { n: completedSetsCount })}
+                      </span>
+                    )}
+                    {volume > 0 && (
+                      <span className="nowrap-unit">
+                        {t('summary.volume')}: {volume.toLocaleString()} {t('unit.kg')}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {w.running && w.running.completed && (
-                  <div className="text-xs text-cyan-600 dark:text-cyan-400 font-semibold tabular-nums">
-                    Run: {w.running.actualDistanceKm} km
+                  <div className="text-xs font-semibold text-brand-ink tabular-nums nowrap-unit">
+                    {w.running.actualDistanceKm} {t('unit.km')}
                     {w.running.durationSeconds
-                      ? ` in ${formatDurationClock(w.running.durationSeconds)}`
+                      ? ` · ${formatDurationClock(w.running.durationSeconds)}`
                       : ''}
                     {w.running.averagePaceSecPerKm
-                      ? ` · Pace ${formatPaceMinPerKm(w.running.averagePaceSecPerKm)}`
+                      ? ` · ${formatPaceMinPerKm(w.running.averagePaceSecPerKm)}`
                       : ''}
                   </div>
                 )}
 
+                {/* Exercise Breakdown */}
                 {displayExercises.length > 0 && (
-                  <div className="space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                  <div className="space-y-1 border-t border-line pt-2.5 text-xs">
                     {displayExercises.map((ex) => {
                       const doneSets = ex.sets.filter((s) => s.completed);
                       return (
                         <div
                           key={ex.id}
-                          className="flex items-center justify-between gap-2 text-xs"
+                          className="flex items-baseline justify-between gap-3"
                         >
-                          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                          <span className="min-w-0 font-medium text-ink">
                             {ex.exerciseNameSnapshot}
                           </span>
-                          <span className="text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                          <span className="shrink-0 text-ink-2 tabular-nums">
                             {ex.skipped
-                              ? 'Skipped'
-                              : doneSets
-                                  .map((s) => `${s.weightKg}kg×${s.reps}`)
-                                  .join(', ') || 'No sets'}
+                              ? t('status.skipped')
+                              : doneSets.length === 0
+                                ? t('history.notPerformed')
+                                : doneSets
+                                    .map((s) => `${s.weightKg}×${s.reps}`)
+                                    .join(', ')}
                           </span>
                         </div>
                       );
                     })}
                   </div>
                 )}
-              </button>
+              </Card>
             );
           })}
         </div>
       )}
 
-      {/* Workout Detail & Full Completed Workout Editor Modal */}
-      {viewingWorkout && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Workout Details"
-        >
-          <div className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-slate-50">
-                  {editingDraft
-                    ? `Editing: ${editingDraft.routineNameSnapshot}`
-                    : viewingWorkout.routineNameSnapshot}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {viewingWorkout.date} ·{' '}
-                  {viewingWorkout.kind === 'baseline_assessment'
-                    ? 'Historical Baseline Assessment'
-                    : `Status: ${viewingWorkout.status}`}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {!editingDraft && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingDraft(structuredClone(viewingWorkout))}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-500"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Edit Workout
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewingWorkout(null);
-                    setEditingDraft(null);
-                    setConfirmDeleteId(null);
-                  }}
-                  className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label="Close"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Body: View Mode vs Edit Mode */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Session Detail & Edit Sheet */}
+      <Sheet
+        open={Boolean(viewingWorkout)}
+        onClose={() => {
+          setViewingWorkout(null);
+          setEditingDraft(null);
+          setConfirmDeleteId(null);
+        }}
+        title={
+          editingDraft
+            ? `${t('history.editWorkout')}: ${editingDraft.routineNameSnapshot}`
+            : viewingWorkout?.routineNameSnapshot ?? ''
+        }
+        size="lg"
+        headerAction={
+          viewingWorkout &&
+          !editingDraft && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Edit3 className="h-3.5 w-3.5" aria-hidden />}
+              onClick={() => setEditingDraft(structuredClone(viewingWorkout))}
+            >
+              {t('common.edit')}
+            </Button>
+          )
+        }
+        footer={
+          viewingWorkout && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
               {editingDraft ? (
-                /* EDIT COMPLETED WORKOUT FORM */
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold mb-1">
-                        Workout Title
-                      </label>
-                      <input
-                        type="text"
-                        value={editingDraft.routineNameSnapshot}
-                        onChange={(e) =>
-                          setEditingDraft({
-                            ...editingDraft,
-                            routineNameSnapshot: e.target.value,
-                          })
-                        }
-                        className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold mb-1">Date</label>
-                      <input
-                        type="date"
-                        value={editingDraft.date}
-                        onChange={(e) => {
-                          const d = e.target.value;
-                          const parsed = parseLocalIsoDate(d);
-                          setEditingDraft({
-                            ...editingDraft,
-                            date: d,
-                            startedAt: parsed.toISOString(),
-                          });
-                        }}
-                        className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                      />
-                    </div>
-                  </div>
-
-                  {editingDraft.running && (
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">
-                          Run Distance (km)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.1"
-                          value={editingDraft.running.actualDistanceKm}
-                          onChange={(e) => {
-                            const dist = Math.max(0, Number(e.target.value) || 0);
-                            const dur = editingDraft.running?.durationSeconds;
-                            setEditingDraft({
-                              ...editingDraft,
-                              running: {
-                                ...editingDraft.running!,
-                                actualDistanceKm: dist,
-                                averagePaceSecPerKm:
-                                  dur && dist > 0 ? Math.round(dur / dist) : undefined,
-                              },
-                            });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 tabular-nums"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold mb-1">
-                          Duration (min)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.5"
-                          value={
-                            editingDraft.running.durationSeconds
-                              ? Math.round(
-                                  (editingDraft.running.durationSeconds / 60) * 10
-                                ) / 10
-                              : ''
-                          }
-                          onChange={(e) => {
-                            const mins = Math.max(0, Number(e.target.value) || 0);
-                            const dur = mins > 0 ? Math.round(mins * 60) : undefined;
-                            const dist = editingDraft.running!.actualDistanceKm;
-                            setEditingDraft({
-                              ...editingDraft,
-                              running: {
-                                ...editingDraft.running!,
-                                durationSeconds: dur,
-                                averagePaceSecPerKm:
-                                  dur && dist > 0 ? Math.round(dur / dist) : undefined,
-                              },
-                            });
-                          }}
-                          className="w-full px-3 py-2 rounded-xl text-sm bg-white dark:bg-slate-900 tabular-nums"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {editingDraft.exercises.map((ex, exIdx) => (
-                    <div
-                      key={ex.id}
-                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 space-y-2.5"
+                <>
+                  <Button variant="secondary" onClick={() => setEditingDraft(null)}>
+                    {t('common.cancel')}
+                  </Button>
+                  <Button
+                    variant="success"
+                    icon={<Check className="h-4 w-4" aria-hidden />}
+                    onClick={handleSaveEditedWorkout}
+                  >
+                    {t('history.saveChanges')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {viewingWorkout.kind !== 'baseline_assessment' ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />}
+                      onClick={() => setConfirmDeleteId(viewingWorkout.id)}
                     >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="text-sm font-bold">
-                            {ex.exerciseNameSnapshot}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {getShortConventionBadge(ex.weightConventionSnapshot)}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextExs = editingDraft.exercises.map((item, i) =>
-                              i === exIdx
-                                ? {
-                                    ...item,
-                                    sets: [
-                                      ...item.sets,
-                                      {
-                                        id: makeId('set'),
-                                        setNumber: item.sets.length + 1,
-                                        classification: 'working' as const,
-                                        weightKg:
-                                          item.sets[item.sets.length - 1]?.weightKg ?? 0,
-                                        reps:
-                                          item.sets[item.sets.length - 1]?.reps ?? 5,
-                                        formQuality: 'good' as const,
-                                        rir: '2' as const,
-                                        completed: true,
-                                      },
-                                    ],
-                                  }
-                                : item
-                            );
-                            setEditingDraft({ ...editingDraft, exercises: nextExs });
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600/15 text-blue-600 dark:text-blue-400"
-                        >
-                          <Plus className="w-3 h-3" />
-                          Add Set
-                        </button>
-                      </div>
+                      {t('history.deleteWorkout')}
+                    </Button>
+                  ) : (
+                    <span className="text-xs text-ink-3">{t('status.baseline')}</span>
+                  )}
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setViewingWorkout(null);
+                      setEditingDraft(null);
+                    }}
+                  >
+                    {t('common.close')}
+                  </Button>
+                </>
+              )}
+            </div>
+          )
+        }
+      >
+        {viewingWorkout && (
+          <div className="space-y-4">
+            {editingDraft ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label={t('history.workoutTitle')}>
+                    <Input
+                      type="text"
+                      value={editingDraft.routineNameSnapshot}
+                      onChange={(e) =>
+                        setEditingDraft({
+                          ...editingDraft,
+                          routineNameSnapshot: e.target.value,
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label={t('history.date')}>
+                    <Input
+                      type="date"
+                      value={editingDraft.date}
+                      onChange={(e) => {
+                        const d = e.target.value;
+                        const parsed = parseLocalIsoDate(d);
+                        setEditingDraft({
+                          ...editingDraft,
+                          date: d,
+                          startedAt: parsed.toISOString(),
+                        });
+                      }}
+                    />
+                  </Field>
+                </div>
 
-                      <div className="space-y-2">
-                        {ex.sets.map((st, sIdx) => (
-                          <div
-                            key={st.id}
-                            className="grid grid-cols-12 gap-1.5 items-center text-xs"
-                          >
-                            <span className="col-span-1 font-bold text-slate-500 tabular-nums">
-                              #{sIdx + 1}
+                {editingDraft.exercises.map((ex, exIdx) => (
+                  <Card key={ex.id} inset className="space-y-3 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-bold">{ex.exerciseNameSnapshot}</div>
+                        <div className="text-xs text-ink-2">
+                          {t(`conv.${ex.weightConventionSnapshot}.short`)}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Plus className="h-3.5 w-3.5" aria-hidden />}
+                        onClick={() => {
+                          const nextExs = editingDraft.exercises.map((item, i) =>
+                            i === exIdx
+                              ? {
+                                  ...item,
+                                  sets: [
+                                    ...item.sets,
+                                    {
+                                      id: makeId('set'),
+                                      setNumber: item.sets.length + 1,
+                                      classification: 'working' as const,
+                                      weightKg:
+                                        item.sets[item.sets.length - 1]?.weightKg ?? 0,
+                                      reps: item.sets[item.sets.length - 1]?.reps ?? 5,
+                                      formQuality: 'good' as const,
+                                      rir: '2' as const,
+                                      completed: true,
+                                    },
+                                  ],
+                                }
+                              : item
+                          );
+                          setEditingDraft({ ...editingDraft, exercises: nextExs });
+                        }}
+                      >
+                        {t('workout.addSet')}
+                      </Button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {ex.sets.map((st, sIdx) => (
+                        <div
+                          key={st.id}
+                          className="space-y-2 rounded-control border border-line bg-surface p-2.5"
+                        >
+                          <div className="flex items-center justify-between text-xs font-semibold text-ink-2">
+                            <span>
+                              {t('workout.set')} #{sIdx + 1}
                             </span>
-                            <div className="col-span-3">
-                              <input
+                            {ex.sets.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={t('workout.removeSet')}
+                                onClick={() => {
+                                  const nextExs = editingDraft.exercises.map((item, i) =>
+                                    i === exIdx
+                                      ? {
+                                          ...item,
+                                          sets: item.sets.filter((_, j) => j !== sIdx),
+                                        }
+                                      : item
+                                  );
+                                  setEditingDraft({ ...editingDraft, exercises: nextExs });
+                                }}
+                                className="text-danger"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <Field label={t(`conv.${ex.weightConventionSnapshot}`)}>
+                              <Input
                                 type="number"
                                 min={0}
                                 step="0.25"
-                                aria-label={`${ex.exerciseNameSnapshot} edit set ${sIdx + 1} weight`}
                                 value={st.weightKg}
                                 onChange={(e) => {
                                   const w = Math.max(0, Number(e.target.value) || 0);
@@ -731,14 +706,12 @@ export function HistoryScreen() {
                                   );
                                   setEditingDraft({ ...editingDraft, exercises: nextExs });
                                 }}
-                                className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold tabular-nums"
                               />
-                            </div>
-                            <div className="col-span-2">
-                              <input
+                            </Field>
+                            <Field label={t('workout.reps')}>
+                              <Input
                                 type="number"
                                 min={0}
-                                aria-label={`${ex.exerciseNameSnapshot} edit set ${sIdx + 1} reps`}
                                 value={st.reps}
                                 onChange={(e) => {
                                   const r = Math.max(0, parseInt(e.target.value, 10) || 0);
@@ -754,11 +727,10 @@ export function HistoryScreen() {
                                   );
                                   setEditingDraft({ ...editingDraft, exercises: nextExs });
                                 }}
-                                className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold tabular-nums"
                               />
-                            </div>
-                            <div className="col-span-3">
-                              <select
+                            </Field>
+                            <Field label={t('workout.form')}>
+                              <Select
                                 value={st.formQuality ?? ''}
                                 onChange={(e) => {
                                   const fq = (e.target.value || undefined) as
@@ -776,16 +748,17 @@ export function HistoryScreen() {
                                   );
                                   setEditingDraft({ ...editingDraft, exercises: nextExs });
                                 }}
-                                className="w-full px-1.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
                               >
-                                <option value="">Form —</option>
-                                <option value="good">Good</option>
-                                <option value="acceptable">Acceptable</option>
-                                <option value="poor">Poor</option>
-                              </select>
-                            </div>
-                            <div className="col-span-2">
-                              <select
+                                <option value="">—</option>
+                                <option value="good">{t('workout.form.good')}</option>
+                                <option value="acceptable">
+                                  {t('workout.form.acceptable')}
+                                </option>
+                                <option value="poor">{t('workout.form.poor')}</option>
+                              </Select>
+                            </Field>
+                            <Field label="RIR">
+                              <Select
                                 value={st.rir ?? 'unknown'}
                                 onChange={(e) => {
                                   const rir = e.target.value as RirValue;
@@ -801,255 +774,137 @@ export function HistoryScreen() {
                                   );
                                   setEditingDraft({ ...editingDraft, exercises: nextExs });
                                 }}
-                                className="w-full px-1 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 tabular-nums"
                               >
-                                <option value="unknown">RIR?</option>
-                                <option value="0">R0</option>
-                                <option value="1">R1</option>
-                                <option value="2">R2</option>
-                                <option value="3">R3</option>
-                                <option value="4">R4</option>
-                                <option value="5+">R5+</option>
-                              </select>
-                            </div>
-                            <div className="col-span-1 flex justify-end">
-                              {ex.sets.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const nextExs = editingDraft.exercises.map(
-                                      (item, i) =>
-                                        i === exIdx
-                                          ? {
-                                              ...item,
-                                              sets: item.sets.filter(
-                                                (_, j) => j !== sIdx
-                                              ),
-                                            }
-                                          : item
-                                    );
-                                    setEditingDraft({
-                                      ...editingDraft,
-                                      exercises: nextExs,
-                                    });
-                                  }}
-                                  className="p-1 text-rose-500"
-                                  aria-label="Remove set"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
+                                <option value="unknown">?</option>
+                                <option value="0">0</option>
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                                <option value="4">4</option>
+                                <option value="5+">5+</option>
+                              </Select>
+                            </Field>
                           </div>
-                        ))}
-                      </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  </Card>
+                ))}
 
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Notes</label>
-                    <textarea
-                      rows={2}
-                      value={editingDraft.notes ?? ''}
-                      onChange={(e) =>
-                        setEditingDraft({ ...editingDraft, notes: e.target.value })
-                      }
-                      className="w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-slate-800"
-                    />
-                  </div>
+                <Field label={t('common.notes')}>
+                  <Textarea
+                    rows={2}
+                    value={editingDraft.notes ?? ''}
+                    onChange={(e) =>
+                      setEditingDraft({ ...editingDraft, notes: e.target.value })
+                    }
+                  />
+                </Field>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="text-xs text-ink-2">
+                  {formatHumanDate(viewingWorkout.date, lang)}
                 </div>
-              ) : (
-                /* READ DETAIL MODE */
-                <div className="space-y-4">
-                  {viewingWorkout.notes && (
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-600 dark:text-slate-300">
-                      {viewingWorkout.notes}
-                    </div>
-                  )}
+                {viewingWorkout.notes && (
+                  <Card inset className="p-3 text-sm text-ink-2">
+                    {viewingWorkout.notes}
+                  </Card>
+                )}
 
-                  {viewingWorkout.running && (
-                    <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-xs space-y-1">
-                      <div className="font-bold text-cyan-700 dark:text-cyan-300">
-                        Running Summary
-                      </div>
-                      <div className="tabular-nums">
-                        Distance: <strong>{viewingWorkout.running.actualDistanceKm} km</strong> ·
-                        Duration:{' '}
-                        <strong>
-                          {viewingWorkout.running.durationSeconds
-                            ? formatDurationClock(viewingWorkout.running.durationSeconds)
-                            : '—'}
-                        </strong>{' '}
-                        · Avg Pace:{' '}
-                        <strong>
-                          {formatPaceMinPerKm(viewingWorkout.running.averagePaceSecPerKm)}
-                        </strong>
-                        {viewingWorkout.running.averageHeartRateBpm
-                          ? ` · HR: ${viewingWorkout.running.averageHeartRateBpm} bpm`
-                          : ''}
-                        {viewingWorkout.running.perceivedEffort
-                          ? ` · Effort: ${viewingWorkout.running.perceivedEffort}`
-                          : ''}
-                      </div>
-                    </div>
-                  )}
-
-                  {viewingWorkout.exercises.map((ex) => (
-                    <div
-                      key={ex.id}
-                      className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
+                {viewingWorkout.exercises.map((ex) => {
+                  const done = ex.sets.filter((s) => s.completed);
+                  return (
+                    <Card key={ex.id} inset className="space-y-2 p-3.5">
+                      <div className="flex items-center justify-between gap-2">
                         <div>
-                          <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                            {ex.exerciseNameSnapshot}
-                          </h4>
-                          <div className="text-[11px] text-slate-500">
-                            {getShortConventionBadge(ex.weightConventionSnapshot)}
+                          <div className="text-sm font-bold">{ex.exerciseNameSnapshot}</div>
+                          <div className="text-xs text-ink-2">
+                            {t(`conv.${ex.weightConventionSnapshot}.short`)}
                           </div>
                         </div>
                         {ex.painReported && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                            Pain Reported
-                          </span>
+                          <StatusBadge tone="danger">
+                            {t('workout.painReported')}
+                          </StatusBadge>
                         )}
                       </div>
 
                       {ex.skipped ? (
-                        <div className="text-xs text-amber-600 font-medium">
-                          Exercise skipped
+                        <div className="text-xs text-warn">{t('status.skipped')}</div>
+                      ) : done.length === 0 ? (
+                        <div className="text-xs text-ink-3">
+                          {t('history.notPerformed')}
                         </div>
                       ) : (
-                        <div className="divide-y divide-slate-200/60 dark:divide-slate-700/60 text-xs">
-                          {ex.sets
-                            .filter((s) => s.completed)
-                            .map((s) => (
-                              <div
-                                key={s.id}
-                                className="py-1.5 flex flex-wrap items-center justify-between gap-2 tabular-nums"
-                              >
-                                <div>
-                                  <span className="font-bold mr-2">
-                                    {s.classification === 'warmup'
-                                      ? 'Warm-up'
-                                      : `Set ${s.setNumber}`}
-                                    :
-                                  </span>
-                                  <span className="font-extrabold">
-                                    {s.weightKg} kg × {s.reps} reps
-                                  </span>
-                                  {ex.weightConventionSnapshot === 'barbell' && (
-                                    <span className="text-slate-400 ml-1.5">
-                                      (Total:{' '}
-                                      {calculateTotalBarbellLoadKg(
+                        <div className="divide-y divide-line text-xs">
+                          {done.map((s) => (
+                            <div
+                              key={s.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-1.5 tabular-nums"
+                            >
+                              <div className="nowrap-unit">
+                                <span className="mr-2 font-semibold">
+                                  {s.classification === 'warmup'
+                                    ? t('workout.warmup')
+                                    : `${t('workout.set')} ${s.setNumber}`}
+                                  :
+                                </span>
+                                <span className="font-bold">
+                                  {s.weightKg} {t('unit.kg')} × {s.reps}
+                                </span>
+                                {ex.weightConventionSnapshot === 'barbell' && (
+                                  <span className="ml-1.5 text-ink-3">
+                                    (
+                                    {t('conv.totalLoad', {
+                                      n: calculateTotalBarbellLoadKg(
                                         s.weightKg,
                                         ex.barbellWeightKgSnapshot
-                                      )}{' '}
-                                      kg)
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  {s.rir && s.rir !== 'unknown' && (
-                                    <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-[10px] font-semibold">
-                                      RIR {s.rir}
-                                    </span>
-                                  )}
-                                  {s.formQuality && (
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold capitalize ${
-                                        s.formQuality === 'good'
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                          : s.formQuality === 'acceptable'
-                                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                                      }`}
-                                    >
-                                      {s.formQuality}
-                                    </span>
-                                  )}
-                                </div>
+                                      ),
+                                    })}
+                                    )
+                                  </span>
+                                )}
                               </div>
-                            ))}
+                              <div className="flex items-center gap-1.5">
+                                {s.rir && s.rir !== 'unknown' && (
+                                  <StatusBadge>RIR {s.rir}</StatusBadge>
+                                )}
+                                {s.formQuality && (
+                                  <StatusBadge
+                                    tone={
+                                      s.formQuality === 'good'
+                                        ? 'success'
+                                        : s.formQuality === 'poor'
+                                          ? 'danger'
+                                          : 'warn'
+                                    }
+                                  >
+                                    {t(`workout.form.${s.formQuality}`)}
+                                  </StatusBadge>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Footer: Save Edits OR Explicit Delete Confirmation */}
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              {editingDraft ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setEditingDraft(null)}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800"
-                  >
-                    Cancel Editing
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveEditedWorkout}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
-                  >
-                    <Check className="w-4 h-4" />
-                    Save Changes & Recalculate Analytics
-                  </button>
-                </>
-              ) : confirmDeleteId === viewingWorkout.id ? (
-                <div className="w-full flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                    Permanently delete this workout record?
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteConfirmed(viewingWorkout.id)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 text-white"
-                    >
-                      Confirm Delete
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {viewingWorkout.kind !== 'baseline_assessment' ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(viewingWorkout.id)}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete Workout
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">
-                      Protected baseline record (editable above)
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setViewingWorkout(null)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-slate-800 text-white"
-                  >
-                    Close
-                  </button>
-                </>
-              )}
-            </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </Sheet>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteId)}
+        title={t('history.deleteWorkout')}
+        body={t('history.deleteConfirm')}
+        confirmLabel={t('common.delete')}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={() => confirmDeleteId && handleDeleteConfirmed(confirmDeleteId)}
+      />
     </div>
   );
 }

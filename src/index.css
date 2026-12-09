@@ -2,44 +2,121 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ------------------------------------------------------------------
+   MyStrength design tokens — see DESIGN.md
+   Semantic tokens only. Components use bg-surface, text-ink, etc.
+------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --bg: #f4f4f6;
+  --surface: #ffffff;
+  --surface-2: #f0f0f3;
+  --line: #e3e3e8;
+  --ink: #111114;
+  --ink-2: #4f4f58;
+  --ink-3: #6b6b75;
+  --brand: #2563eb;
+  --brand-on: #ffffff;
+  --brand-ink: #1d4ed8;
+  --brand-soft: rgba(37, 99, 235, 0.1);
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.1);
+  --warn: #a15c07;
+  --warn-soft: rgba(217, 119, 6, 0.12);
+  --danger: #b91c1c;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --nav-h: 3.75rem;
+  --mini-h: 0px;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0b0b0d;
+  --surface: #151517;
+  --surface-2: #1e1e21;
+  --line: #2b2b30;
+  --ink: #f4f4f5;
+  --ink-2: #b0b0b9;
+  --ink-3: #8b8b95;
+  --brand: #3b82f6;
+  --brand-on: #ffffff;
+  --brand-ink: #7db1ff;
+  --brand-soft: rgba(59, 130, 246, 0.16);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.12);
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.13);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-brand: var(--brand);
+  --color-brand-on: var(--brand-on);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+}
+
 @layer base {
-  :root {
-    color-scheme: light;
-    --bg-canvas: #f4f6fb;
-    --bg-surface: #ffffff;
-    --bg-elevated: #f8fafc;
-    --text-primary: #0f172a;
-    --text-secondary: #475569;
-    --border-subtle: #e2e8f0;
-  }
-
-  .dark {
-    color-scheme: dark;
-    --bg-canvas: #090d16;
-    --bg-surface: #111827;
-    --bg-elevated: #172033;
-    --text-primary: #f8fafc;
-    --text-secondary: #94a3b8;
-    --border-subtle: rgba(148, 163, 184, 0.14);
-  }
-
   html,
   body {
-    background-color: var(--bg-canvas);
-    color: var(--text-primary);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-      "Inter", "Noto Sans Thai", system-ui, sans-serif;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter",
+      "Noto Sans Thai", "Sarabun", system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
     overscroll-behavior-y: none;
     overflow-x: hidden;
+    line-height: 1.45;
+    /* Thai line breaking */
+    word-break: normal;
+    overflow-wrap: break-word;
+    line-break: strict;
   }
 
-  /* Tabular numerals for weights, reps, timers, sets, charts */
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
+  :lang(th) {
+    line-height: 1.6;
   }
 
-  /* Remove ugly browser number input spinners */
+  button,
+  [role="button"],
+  select,
+  input,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+
   input[type="number"]::-webkit-inner-spin-button,
   input[type="number"]::-webkit-outer-spin-button {
     -webkit-appearance: none;
@@ -48,19 +125,87 @@
   input[type="number"] {
     -moz-appearance: textfield;
   }
+
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 16px); /* prevents iOS zoom on focus */
+  }
 }
 
-/* Safe-area utilities for iOS, iPadOS, and Android standalone mode */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep a number and its unit on one line */
+.nowrap-unit {
+  white-space: nowrap;
+}
+
+/* Safe-area helpers */
 .safe-top {
   padding-top: max(0.75rem, env(safe-area-inset-top));
 }
-
-.safe-bottom-nav {
-  padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.page-pad-bottom {
+  padding-bottom: calc(var(--nav-h) + var(--mini-h) + env(safe-area-inset-bottom) + 1.5rem);
 }
 
-.safe-main-scroll {
-  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
+/* Hide scrollbars on chip rows */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle press feedback */
+.press {
+  transition: transform 120ms ease, background-color 120ms ease, opacity 120ms ease;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.85);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.anim-sheet {
+  animation: sheet-up 200ms ease-out;
+}
+.anim-fade {
+  animation: fade-in 150ms ease-out;
+}
+.anim-pop {
+  animation: pop 200ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -71,5 +216,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Desktop uses a left rail instead of a bottom bar */
+@media (min-width: 1024px) {
+  :root {
+    --nav-h: 0px;
   }
 }
